@@ -138,6 +138,21 @@ test.describe("widget", () => {
     await expect(airhug).toHaveClass(/\bsel\b/);
   });
 
+  // Every style offers the same hover menu; the small ones grow into the
+  // Compact layout while it's open, and go back when the mouse leaves.
+  for (const style of ["minimal", "pill", "compact", "stacked", "notch", "caption", "detailed"] as const) {
+    test(`hovering the ${style} widget opens the menu and picks a mic`, async ({ page, consoleErrors: _ }) => {
+      await open(page, "widget", { widgetMode: style });
+      await page.locator("main").hover();
+      const flyout = page.getByTestId("widget-flyout");
+      await expect(flyout).toBeVisible();
+      await flyout.getByRole("button", { name: "AIRHUG 28" }).click();
+      await expect.poll(() => calls(page, "set_input_device")).toEqual([{ name: "AIRHUG 28" }]);
+      await page.mouse.move(2000, 2000);
+      await expect(flyout).toBeHidden();
+    });
+  }
+
   // Regression: picking a mic mid-recording only saved it for the next
   // recording, so the menu kept highlighting the old mic and nothing
   // happened. A real switch takes a moment, so the picked row has to show

@@ -38,6 +38,13 @@ export const WIDGET_STYLES: { id: WidgetMode; label: string }[] = [
 const STACKED_EXTRA = 6;
 // Notch: small while idle, wider while recording or showing something.
 const NOTCH_IDLE = { width: 184, height: 32 };
+// Pill, Notch and Minimal have no room for the hover menu, so while it's
+// open they show the Compact layout with the menu under it.
+const SMALL_STYLE_SIZE: Partial<Record<WidgetMode, { width: number; height: number }>> = {
+  pill: { width: 156, height: 34 },
+  minimal: { width: 46, height: 46 },
+};
+const isSmallStyle = (m: WidgetMode) => m === "pill" || m === "notch" || m === "minimal";
 const NOTCH_ACTIVE = { width: 300, height: 34 };
 // Only the name is needed here — the flyout just offers a pick list, the
 // backend resolves the full mode (behavior/models) by name when the
@@ -488,6 +495,13 @@ function ProgressRing({ stage, percent }: { stage: Stage; percent: number }) {
 
 function WidgetView() {
   const [mode, setMode] = useState<WidgetMode>("compact");
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  // Whether the hover menu is open (read by the Notch size effect), and
+  // whether a small style is currently grown to show it.
+  const flyoutOpenRef = useRef(false);
+  const smallExpandedRef = useRef(false);
+  const [notchSizeNonce, setNotchSizeNonce] = useState(0);
   const [modeLoaded, setModeLoaded] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [waveformConfig, setWaveformConfig] = useState<WaveformConfig>(DEFAULT_WAVEFORM_CONFIG);
@@ -616,10 +630,15 @@ function WidgetView() {
     if (flyoutOpenTimer.current !== null) {
       clearTimeout(flyoutOpenTimer.current);
     }
-    flyoutOpenTimer.current = setTimeout(() => {
-      flyoutOpenTimer.current = null;
-      setFlyoutHovered(true);
-    }, 160);
+    // The small styles change shape when the menu opens, so they wait a
+    // little longer: reaching for the record button shouldn't open it.
+    flyoutOpenTimer.current = setTimeout(
+      () => {
+        flyoutOpenTimer.current = null;
+        setFlyoutHovered(true);
+      },
+      isSmallStyle(modeRef.current) ? 450 : 160,
+    );
   }
 
   function handleFlyoutMouseLeave() {
@@ -1158,16 +1177,17 @@ function WidgetView() {
     endedCall !== null ||
     savedMeeting !== null;
   useEffect(() => {
-    if (!modeLoaded || mode !== "notch") return;
+    if (!modeLoaded || mode !== "notch" || flyoutOpenRef.current) return;
     invoke("set_widget_size", notchActive ? NOTCH_ACTIVE : NOTCH_IDLE).catch((err) =>
       console.error("set_widget_size failed:", err),
     );
-  }, [modeLoaded, mode, notchActive]);
+  }, [modeLoaded, mode, notchActive, notchSizeNonce]);
 
   // Suppress the hover flyout while a meeting prompt pill or pause action bar
   // is on screen so hovering to click Resume/Transcribe/Delete doesn't jump
   // the window height mid-click.
   const flyoutOpen = flyoutHovered && !paused && !detectedCall && !endedCall && !savedMeeting;
+  flyoutOpenRef.current = flyoutOpen;
 
   useEffect(() => {
     if (!modeLoaded) return;
@@ -1177,6 +1197,24 @@ function WidgetView() {
         ? expandedFlyoutSize(base, modes.length, micRows.length, waveformConfig.show_in_flyout)
         : base;
       invoke("set_widget_size", size).catch((err) => console.error("set_widget_size failed:", err));
+      return;
+    }
+    if (isSmallStyle(mode)) {
+      const resting = SMALL_STYLE_SIZE[mode];
+      if (flyoutOpen) {
+        smallExpandedRef.current = true;
+        invoke("set_widget_size", compactFlyoutSize(modes.length, micRows.length, waveformConfig.show_in_flyout)).catch(
+          (err) => console.error("set_widget_size failed:", err),
+        );
+      } else if (smallExpandedRef.current) {
+        smallExpandedRef.current = false;
+        if (resting) {
+          invoke("set_widget_size", resting).catch((err) => console.error("set_widget_size failed:", err));
+        } else {
+          // Notch: its own effect knows the idle/active size.
+          setNotchSizeNonce((n) => n + 1);
+        }
+      }
       return;
     }
     if (mode !== "compact" && mode !== "stacked") return;
@@ -2041,10 +2079,12 @@ function WidgetView() {
     </div>
   );
 
-  if (mode === "pill") {
+  if (mode === "pill" && !flyoutOpen) {
     return (
       <main
         onContextMenu={openMenu}
+        onMouseEnter={handleFlyoutMouseEnter}
+        onMouseLeave={handleFlyoutMouseLeave}
         data-phase={widgetPhase}
         className="dw-widget group flex h-screen w-screen cursor-grab items-center gap-2 overflow-hidden rounded-full px-3 text-neutral-content active:cursor-grabbing"
         onMouseDown={startDrag}
@@ -2099,10 +2139,12 @@ function WidgetView() {
     );
   }
 
-  if (mode === "notch") {
+  if (mode === "notch" && !flyoutOpen) {
     return (
       <main
         onContextMenu={openMenu}
+        onMouseEnter={handleFlyoutMouseEnter}
+        onMouseLeave={handleFlyoutMouseLeave}
         data-phase={widgetPhase}
         className="dw-notch-wrap group h-screen w-screen"
         title={fullStatus ?? undefined}
@@ -2292,10 +2334,12 @@ function WidgetView() {
     );
   }
 
-  if (mode === "minimal") {
+  if (mode === "minimal" && !flyoutOpen) {
     return (
       <main
         onContextMenu={openMenu}
+        onMouseEnter={handleFlyoutMouseEnter}
+        onMouseLeave={handleFlyoutMouseLeave}
         data-phase={widgetPhase}
         className="dw-widget relative flex h-screen w-screen cursor-grab items-center justify-center overflow-hidden rounded-full active:cursor-grabbing"
         onMouseDown={startDrag}
