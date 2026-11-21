@@ -545,7 +545,6 @@ function WidgetView() {
   // The last recording came back silent: its error offers "Switch mic".
   const [micDead, setMicDead] = useState(false);
   // "Dictation is paused…", shown in place of the meeting's timer for a moment.
-  const [meetingNote, setMeetingNote] = useState<string | null>(null);
   const [detectedCall, setDetectedCall] = useState<DetectedCall | null>(null);
   const [endedCall, setEndedCall] = useState<DetectedCall | null>(null);
   const [savedMeeting, setSavedMeeting] = useState<MeetingSummary | null>(null);
@@ -556,7 +555,6 @@ function WidgetView() {
         if (call) setDetectedCall(call);
       })
       .catch(() => {});
-    const unlistenBlocked = listen<string>("meeting-blocked", (e) => setMeetingNote(e.payload));
     const unlistenDetected = listen<DetectedCall>("meeting-detected", (e) => {
       setEndedCall(null);
       setDetectedCall(e.payload);
@@ -567,7 +565,6 @@ function WidgetView() {
     const unlistenEndedCleared = listen("meeting-ended-cleared", () => setEndedCall(null));
     return () => {
       unlistenEndedCleared.then((f) => f());
-      unlistenBlocked.then((f) => f());
       unlistenDetected.then((f) => f());
       unlistenCleared.then((f) => f());
       unlistenEnded.then((f) => f());
@@ -584,11 +581,6 @@ function WidgetView() {
   useEffect(() => {
     if (phase !== "idle") setSavedMeeting(null);
   }, [phase]);
-  useEffect(() => {
-    if (!meetingNote) return;
-    const timer = setTimeout(() => setMeetingNote(null), 2500);
-    return () => clearTimeout(timer);
-  }, [meetingNote]);
   // `message` is sticky — it holds whatever the last status/error text
   // was until something new replaces it. `flashVisible` controls whether
   // compact/minimal show it as a temporary overlay vs. falling back to
@@ -1371,10 +1363,9 @@ function WidgetView() {
   const meetingEndingSoon = meetingRemainingMs !== null && meetingRemainingMs <= MEETING_WARNING_MS;
   const elapsedText =
     meetingRecording && !dictating
-      ? (meetingNote ??
-        (meetingEndingSoon
-          ? `Ends in ${formatElapsed(Math.max(0, meetingRemainingMs!))}`
-          : `Meeting ${formatElapsed(elapsedMs)}`))
+      ? meetingEndingSoon
+        ? `Ends in ${formatElapsed(Math.max(0, meetingRemainingMs!))}`
+        : `Meeting ${formatElapsed(elapsedMs)}`
       : micNote
         ? "Mic switched"
         : formatElapsed(elapsedMs);

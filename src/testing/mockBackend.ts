@@ -301,7 +301,11 @@ export function installMockBackend() {
     get_press_enter_enabled: () => state.pressEnter,
     set_press_enter_enabled: setter("pressEnter", "enabled"),
     get_isolated_voice_enabled: () => state.isolatedVoice,
-    set_isolated_voice_enabled: setter("isolatedVoice", "enabled"),
+    set_isolated_voice_enabled: (args) => {
+      state.isolatedVoice = args.enabled as typeof state.isolatedVoice;
+      void emit("mic-mode-changed", state.isolatedVoice);
+      return null;
+    },
     get_live_transcribe_enabled: () => state.liveTranscribe,
     set_live_transcribe_enabled: setter("liveTranscribe", "enabled"),
     get_ambient_enabled: () => state.ambient,

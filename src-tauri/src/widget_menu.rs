@@ -270,7 +270,6 @@ pub fn handle(app: &AppHandle, id: &str) {
     } else if let Some(mode) = id.strip_prefix(MIC_MODE) {
         let enabled = mode == "isolated";
         crate::recording::set_isolated_voice_enabled(app.clone(), enabled);
-        let _ = app.emit("mic-mode-changed", enabled);
     } else if id == NEXT_AUTO || id.starts_with(NEXT) {
         let state = app.state::<RecordingState>();
         let picked = id.strip_prefix(NEXT).map(str::to_string);

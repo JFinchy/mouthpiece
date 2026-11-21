@@ -76,8 +76,22 @@ export function ShortcutSection() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [listening]);
 
+  // "Change hotkey" in the setup checklist: start listening for the new key.
+  const shortcutCardRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const target = shortcutCardRef.current;
+    if (!target) return;
+    const start = () => setListening(true);
+    target.addEventListener("dw-fix", start);
+    return () => target.removeEventListener("dw-fix", start);
+  }, []);
+
   return (
-    <div className="rounded-lg border border-base-content/10 bg-base-100 p-4" data-fix-target="change_shortcut">
+    <div
+      ref={shortcutCardRef}
+      className="rounded-lg border border-base-content/10 bg-base-100 p-4"
+      data-fix-target="change_shortcut"
+    >
       <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide opacity-60">Push-to-talk key</h3>
       <div className="flex items-center gap-2">
         <button

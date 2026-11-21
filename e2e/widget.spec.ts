@@ -153,6 +153,22 @@ test.describe("widget", () => {
     });
   }
 
+  test("Voice Isolation in the hover menu switches and follows changes made elsewhere", async ({
+    page,
+    consoleErrors: _,
+  }) => {
+    await open(page, "widget");
+    await page.locator("main").hover();
+    const isolation = page.getByRole("button", { name: "Voice Isolation" });
+    const standard = page.getByRole("button", { name: "Standard" });
+    await isolation.click();
+    await expect.poll(() => calls(page, "set_isolated_voice_enabled")).toEqual([{ enabled: true }]);
+    await expect(isolation).toHaveClass(/\bsel\b/);
+    // Switched off in Settings > Voice.
+    await emit(page, "mic-mode-changed", false);
+    await expect(standard).toHaveClass(/\bsel\b/);
+  });
+
   // Regression: picking a mic mid-recording only saved it for the next
   // recording, so the menu kept highlighting the old mic and nothing
   // happened. A real switch takes a moment, so the picked row has to show

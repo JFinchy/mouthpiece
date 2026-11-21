@@ -98,3 +98,7 @@ shipping a blank window.
 `cargo test --lib eval_suite_against_real_ollama -- --nocapture` runs the
 refinement prompts against your local Ollama (skipped when it isn't
 running). Override the model with `DW_EVAL_MODEL=gemma3:4b`.
+
+Known gaps, and the harness work that would close them, are tracked in
+`TEST_GAPS.md`. `scripts/check-events.sh` (part of `bun run test` and CI)
+fails if the UI listens for an event the backend never sends.

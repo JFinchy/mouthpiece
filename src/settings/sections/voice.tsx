@@ -249,6 +249,8 @@ export function VoiceIsolationSection() {
       .finally(() => setChecked(true));
     refreshStatus();
 
+    // Changed from the widget's menu.
+    const unlistenMode = listen<boolean>("mic-mode-changed", (e) => setEnabled(e.payload));
     const unlistenStarted = listen("enrollment-started", () => setRecording(true));
     const unlistenDone = listen("enrollment-complete", () => {
       setRecording(false);
@@ -261,6 +263,7 @@ export function VoiceIsolationSection() {
     });
 
     return () => {
+      unlistenMode.then((f) => f());
       unlistenStarted.then((f) => f());
       unlistenDone.then((f) => f());
       unlistenError.then((f) => f());

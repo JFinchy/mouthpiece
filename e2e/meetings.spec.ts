@@ -139,8 +139,6 @@ test.describe("meeting in the widget", () => {
       queued: [],
     });
     await expect(page.getByTestId("recording-elapsed")).toContainText("Meeting 0:0");
-    await emit(page, "meeting-blocked", "Dictation is paused while a meeting records");
-    await expect(page.getByTestId("recording-elapsed")).toContainText("Dictation is paused");
     await emit(page, "meeting-changed", { recording: null, processing: null, queued: [] });
     await expect(page.getByText("Ready")).toBeVisible();
   });

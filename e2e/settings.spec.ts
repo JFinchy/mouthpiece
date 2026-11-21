@@ -173,6 +173,31 @@ test.describe("settings", () => {
     });
   }
 
+  // Regression: like "Choose microphone", "Change hotkey" only switched to
+  // the page already showing.
+  test("Change hotkey in the setup checklist starts listening for the new key", async ({
+    page,
+    consoleErrors: _,
+  }) => {
+    await open(page, "settings", {
+      readiness: [{ id: "hotkey", level: "error", title: "Pick a different hotkey", detail: "Taken.", fix: "change_shortcut" }],
+    });
+    await page.getByTestId("readiness-hotkey").getByRole("button", { name: "Change hotkey" }).click();
+    await expect(page.getByRole("button", { name: /Press a key combo/ })).toBeVisible();
+    await page.keyboard.press("Control+Shift+KeyK");
+    await expect
+      .poll(() => calls(page, "set_shortcut"))
+      .toEqual([{ newCfg: { meta: false, ctrl: true, alt: false, shift: true, code: "KeyK" } }]);
+  });
+
+  test("a hotkey that can't be used says why", async ({ page, consoleErrors: _ }) => {
+    await open(page, "settings", { failing: { set_shortcut: "That combo is taken by Spotlight." } });
+    await page.getByTestId("skip-shortcut-hint").waitFor();
+    await page.locator('[data-fix-target="change_shortcut"] button').first().click();
+    await page.keyboard.press("Meta+Space");
+    await expect(page.getByText("That combo is taken by Spotlight.")).toBeVisible();
+  });
+
   test("the chain layout shows the setup checklist too", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings", {
       layout: "chain",

@@ -1233,6 +1233,8 @@ pub fn set_isolated_voice_enabled(app: AppHandle, enabled: bool) {
     let mut cfg = crate::config::load(&app);
     cfg.isolated_voice_enabled = enabled;
     let _ = crate::config::save(&app, &cfg);
+    // Settings, the widget's hover menu and the native menu all show it.
+    let _ = app.emit("mic-mode-changed", enabled);
 }
 
 /// Set (or clear, with `None`) the one-shot mode override for the next
