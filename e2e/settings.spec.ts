@@ -130,6 +130,49 @@ test.describe("settings", () => {
     await expect(page.getByText(/Slowest 1 in 10: 1\.9s/)).toBeVisible();
   });
 
+  test("the microphone picker opens and switches mics", async ({ page, consoleErrors: _ }) => {
+    await open(page, "settings");
+    const trigger = page.getByTestId("studio-mic-trigger");
+    await trigger.click();
+    const list = page.getByRole("listbox", { name: "Input devices" });
+    await expect(list).toBeVisible();
+    await list.getByRole("option", { name: /AIRHUG 28/ }).click();
+    await expect(list).toBeHidden();
+    await expect.poll(() => calls(page, "set_input_device")).toEqual([{ name: "AIRHUG 28" }]);
+    await expect(trigger).toContainText("AIRHUG 28");
+  });
+
+  // Regression: "Choose microphone" only switched to the Dictation page,
+  // which is usually the one already showing, so clicking it did nothing.
+  for (const from of ["Dictation", "Voice"] as const) {
+    test(`Choose microphone in the setup checklist opens the mic list (from ${from})`, async ({
+      page,
+      consoleErrors: _,
+    }) => {
+      await open(page, "settings", {
+        devices: ["MacBook Pro Microphone", "Yeti Stereo Microphone"],
+        deviceStatus: { kind: "fallback", wanted: "AIRHUG 28", using: "MacBook Pro Microphone" },
+        readiness: [
+          {
+            id: "mic",
+            level: "warn",
+            title: "AIRHUG 28 isn't connected",
+            detail: "Using MacBook Pro Microphone instead.",
+            fix: "choose_microphone",
+          },
+        ],
+      });
+      await page.locator(".dw-sidebar").getByRole("button", { name: from, exact: true }).click();
+      await page.getByTestId("readiness-mic").getByRole("button", { name: "Choose microphone" }).click();
+      await expect(page.locator(".dw-page-title")).toHaveText("Dictation");
+      const list = page.getByRole("listbox", { name: "Input devices" });
+      await expect(list).toBeVisible();
+      await expect(list).toBeInViewport();
+      await list.getByRole("option", { name: /Yeti Stereo Microphone/ }).click();
+      await expect.poll(() => calls(page, "set_input_device")).toEqual([{ name: "Yeti Stereo Microphone" }]);
+    });
+  }
+
   test("the chain layout shows the setup checklist too", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings", {
       layout: "chain",

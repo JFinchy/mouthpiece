@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { listen } from "@tauri-apps/api/event";
 import { notifyError } from "../ui/toast";
-import { FIX_LABEL, getReadiness, type ReadinessCheck, type ReadinessFix } from "./readiness";
+import { FIX_LABEL, getReadiness, revealFix, type ReadinessCheck, type ReadinessFix } from "./readiness";
 
 // Setup checklist pinned above every Settings page. Hidden entirely once
 // everything is ready, so it only ever takes space when it has a job.
@@ -49,6 +49,7 @@ export function ReadinessPanel({ onNavigate }: { onNavigate: (fix: ReadinessFix)
       );
     } else {
       onNavigate(kind);
+      revealFix(kind);
     }
   }
 

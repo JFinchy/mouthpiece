@@ -77,7 +77,7 @@ export function ShortcutSection() {
   }, [listening]);
 
   return (
-    <div className="rounded-lg border border-base-content/10 bg-base-100 p-4">
+    <div className="rounded-lg border border-base-content/10 bg-base-100 p-4" data-fix-target="change_shortcut">
       <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide opacity-60">Push-to-talk key</h3>
       <div className="flex items-center gap-2">
         <button
@@ -298,6 +298,8 @@ const BAND_META = [
 export function DeviceSection() {
   const [devices, setDevices] = useState<string[]>([]);
   const [activeDevice, setActiveDevice] = useState<string | null>(null);
+  const activeDeviceRef = useRef(activeDevice);
+  activeDeviceRef.current = activeDevice;
   const [deviceStatus, setDeviceStatus] = useState<AudioDeviceStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -463,6 +465,20 @@ export function DeviceSection() {
     };
   }, []);
 
+  // "Choose microphone" in the setup checklist: open the list, ready to pick.
+  const hasDevices = !loading && devices.length > 0;
+  useEffect(() => {
+    const target = dropdownRef.current;
+    if (!hasDevices || !target) return;
+    const open = () => {
+      setHighlightedIndex(Math.max(0, devices.indexOf(activeDeviceRef.current ?? "")));
+      setDropdownOpen(true);
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+    target.addEventListener("dw-fix", open);
+    return () => target.removeEventListener("dw-fix", open);
+  }, [hasDevices, devices]);
+
   useEffect(() => {
     if (!dropdownOpen) return;
 
@@ -614,6 +630,7 @@ export function DeviceSection() {
           <div
             className="relative"
             ref={dropdownRef}
+            data-fix-target="choose_microphone"
             onBlur={(e) => {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
                 setDropdownOpen(false);

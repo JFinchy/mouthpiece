@@ -38,3 +38,22 @@ export function getReadiness(): Promise<ReadinessCheck[]> {
 export function topProblem(checks: ReadinessCheck[]): ReadinessCheck | null {
   return checks.find((c) => c.level === "error") ?? checks.find((c) => c.level === "warn") ?? null;
 }
+
+/// After `onNavigate` has switched to the page that fixes `fix`, brings its
+/// control into view and tells it (a `dw-fix` event on the element marked
+/// `data-fix-target`) to act, e.g. open the microphone list. Without this,
+/// a fix whose page was already showing did nothing visible.
+export function revealFix(fix: ReadinessFix) {
+  const deadline = Date.now() + 1500;
+  const attempt = () => {
+    const target = document.querySelector<HTMLElement>(`[data-fix-target="${fix}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.dispatchEvent(new CustomEvent("dw-fix", { detail: fix }));
+    } else if (Date.now() < deadline) {
+      // The page (or its device list) may still be rendering.
+      window.setTimeout(attempt, 50);
+    }
+  };
+  window.requestAnimationFrame(attempt);
+}

@@ -1173,22 +1173,24 @@ pub fn get_active_input_device(state: tauri::State<RecordingState>) -> Option<St
         .or_else(crate::audio::default_device_name)
 }
 
-#[tauri::command]
-pub fn set_input_device(app: AppHandle, name: Option<String>, state: tauri::State<RecordingState>) {
-    state.audio.set_device(name.clone());
-
-    let mut cfg = crate::config::load(&app);
-    cfg.input_device = name;
-    let _ = crate::config::save(&app, &cfg);
+/// Picks a mic from Settings or the widget. Off the main thread: moving a
+/// recording to a slow device (an iPhone over Continuity) can take seconds.
+#[tauri::command(async)]
+pub fn set_input_device(app: AppHandle, name: Option<String>) {
+    pick_mic_now(&app, name);
 }
 
-/// Picks a mic from the "Switch mic" menu: it becomes the chosen mic, and
-/// a recording in progress moves to it right away instead of at the next
-/// one.
+/// Picks a mic (Settings, the widget's mic list, or the "Switch mic" menu):
+/// it becomes the chosen mic, and a recording in progress moves to it right
+/// away instead of at the next one. Without that, picking a mic while
+/// recording looked like it did nothing.
 pub fn pick_mic_now(app: &AppHandle, name: Option<String>) {
     let state = app.state::<RecordingState>();
     let from = current_mic_name(&state);
-    set_input_device(app.clone(), name.clone(), state.clone());
+    state.audio.set_device(name.clone());
+    let mut cfg = crate::config::load(app);
+    cfg.input_device = name.clone();
+    let _ = crate::config::save(app, &cfg);
     let target = name.or_else(crate::audio::default_device_name);
     if let Some(to) = target.and_then(|t| state.audio.switch_now(Some(t))) {
         let _ = app.emit("mic-switched", MicSwitched { from, to });

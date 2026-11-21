@@ -17,6 +17,9 @@ export type Scenario = {
   readiness?: { id: string; level: "ok" | "warn" | "error"; title: string; detail: string; fix: string | null }[];
   devices?: string[];
   deviceStatus?: Json;
+  /// How long `set_input_device` takes to report the new mic, like a real
+  /// device switch (seconds for an iPhone mic). 0 (the default) is instant.
+  micSwitchMs?: number;
   /// Commands that reject, with this message.
   failing?: Record<string, string>;
   widgetMode?: "minimal" | "compact" | "detailed" | "pill" | "notch" | "caption" | "stacked";
@@ -203,11 +206,15 @@ export function installMockBackend() {
     stop_mic_check: () => null,
     set_input_device: (args) => {
       state.selectedDevice = (args.name as string | null) ?? null;
-      state.deviceStatus = state.selectedDevice
-        ? { kind: "preferred", using: state.selectedDevice }
-        : { kind: "system_default", using: state.devices[0] };
-      void emit("audio-device-status", state.deviceStatus);
-      return null;
+      const switched = () => {
+        state.deviceStatus = state.selectedDevice
+          ? { kind: "preferred", using: state.selectedDevice }
+          : { kind: "system_default", using: state.devices[0] };
+        void emit("audio-device-status", state.deviceStatus);
+        return null;
+      };
+      const delay = scenario.micSwitchMs ?? 0;
+      return delay > 0 ? new Promise((resolve) => setTimeout(() => resolve(switched()), delay)) : switched();
     },
     get_next_mode_override: () => state.nextModeOverride,
     set_next_mode_override: setter("nextModeOverride", "modeName"),

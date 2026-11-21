@@ -138,6 +138,50 @@ test.describe("widget", () => {
     await expect(airhug).toHaveClass(/\bsel\b/);
   });
 
+  // Regression: picking a mic mid-recording only saved it for the next
+  // recording, so the menu kept highlighting the old mic and nothing
+  // happened. A real switch takes a moment, so the picked row has to show
+  // it took straight away.
+  test("picking a mic while recording highlights it at once, then switches", async ({
+    page,
+    consoleErrors: _,
+  }) => {
+    await open(page, "widget", {
+      devices: ["iPhone Microphone", "Yeti Stereo Microphone"],
+      deviceStatus: { kind: "preferred", using: "iPhone Microphone" },
+      micSwitchMs: 800,
+    });
+    await emit(page, "recording-started");
+    await page.locator("main").hover();
+    const yeti = page.getByRole("button", { name: "Yeti Stereo Microphone" });
+    const iphone = page.getByRole("button", { name: "iPhone Microphone" });
+    await expect(iphone).toHaveClass(/\bsel\b/);
+
+    await yeti.click();
+    await expect(yeti).toHaveClass(/\bsel\b/, { timeout: 300 });
+    await expect(iphone).not.toHaveClass(/\bsel\b/);
+    await expect.poll(() => calls(page, "set_input_device")).toEqual([{ name: "Yeti Stereo Microphone" }]);
+    // Still highlighted once the backend reports the switch.
+    await expect(yeti).toHaveClass(/\bsel\b/);
+    await expect.poll(() => page.evaluate(() => window.__dw!.state.deviceStatus)).toEqual({
+      kind: "preferred",
+      using: "Yeti Stereo Microphone",
+    });
+  });
+
+  test("a mic that fails to switch goes back to the real one and says so", async ({ page, consoleErrors }) => {
+    await open(page, "widget", {
+      devices: ["iPhone Microphone", "Yeti Stereo Microphone"],
+      deviceStatus: { kind: "preferred", using: "iPhone Microphone" },
+      failing: { set_input_device: "The device isn't available." },
+    });
+    await page.locator("main").hover();
+    await page.getByRole("button", { name: "Yeti Stereo Microphone" }).click();
+    await expect(page.getByRole("button", { name: "iPhone Microphone" })).toHaveClass(/\bsel\b/);
+    await expect(page.getByText(/switch microphone/i)).toBeVisible();
+    consoleErrors.length = 0;
+  });
+
   test("a missing preferred mic is visible, not silent", async ({ page, consoleErrors: _ }) => {
     await open(page, "widget", {
       devices: ["MacBook Pro Microphone"],

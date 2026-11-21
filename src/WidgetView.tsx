@@ -673,6 +673,9 @@ function WidgetView() {
   const [dualMicLevels, setDualMicLevels] = useState<number[] | null>(null);
   const [audioBands, setAudioBands] = useState<AudioBands | undefined>(undefined);
   const [deviceStatus, setDeviceStatus] = useState<DeviceStatus | null>(null);
+  // A mic picked in the hover menu that's still switching over (`null` is
+  // "System default"); `undefined` when nothing is pending.
+  const [pendingMic, setPendingMic] = useState<string | null | undefined>(undefined);
   const [ambientPhase, setAmbientPhase] = useState<"off" | "listening" | "asleep" | "paused">("off");
   const warning = deviceWarning(deviceStatus);
   const [devices, setDevices] = useState<string[]>([]);
@@ -769,6 +772,10 @@ function WidgetView() {
   // One row per selectable mic for the hover menu. The highlighted row is
   // the mic actually recording; a picked-but-missing mic gets its own
   // disabled row so a silent fallback is visible.
+  // While a pick is switching over (seconds, for an iPhone mic), its row is
+  // the highlighted one, so the click visibly took.
+  const micActive = (name: string | null, actual: boolean) =>
+    pendingMic !== undefined ? pendingMic === name : actual;
   const micRows: { key: string; label: string; name: string | null; active: boolean; disabled: boolean }[] = [
     {
       key: "__default",
@@ -776,7 +783,7 @@ function WidgetView() {
       // truncated and read as a duplicate.
       label: "System default",
       name: null,
-      active: deviceStatus?.kind === "system_default",
+      active: micActive(null, deviceStatus?.kind === "system_default"),
       disabled: false,
     },
     ...(deviceStatus?.kind === "fallback" && !devices.includes(deviceStatus.wanted)
@@ -786,7 +793,10 @@ function WidgetView() {
       key: d,
       label: d,
       name: d,
-      active: (deviceStatus?.kind === "preferred" || deviceStatus?.kind === "fallback") && deviceStatus.using === d,
+      active: micActive(
+        d,
+        (deviceStatus?.kind === "preferred" || deviceStatus?.kind === "fallback") && deviceStatus.using === d,
+      ),
       disabled: false,
     })),
   ];
@@ -1268,7 +1278,10 @@ function WidgetView() {
   }
 
   function pickMic(name: string | null) {
-    invoke("set_input_device", { name }).catch(actionFailed("switch microphone"));
+    setPendingMic(name);
+    invoke("set_input_device", { name })
+      .catch(actionFailed("switch microphone"))
+      .finally(() => setPendingMic(undefined));
   }
 
   function pickOverride(next: string) {
