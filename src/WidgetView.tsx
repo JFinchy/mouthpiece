@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -169,25 +169,70 @@ function usingMic(status: DeviceStatus | null): string | null {
 // ballistics, peak caps, and dual-channel Meeting split automatically.
 const LEVEL_BARS = 64;
 const SILENT_LEVELS = Array<number>(LEVEL_BARS).fill(0);
+const noSubscribe = () => () => {};
+const noSnapshot = (): LevelSnapshot | null => null;
 
 // Wrapper around the 60fps WaveformMeter that preserves outer flex/width
 // sizing classes (e.g. `flex-1`, `w-10`, `group-hover:hidden`) and keeps
 // `data-testid="level-meter"` across every widget layout.
+// The live levels, outside React state: they arrive 40-60 times a second
+// while recording, and as state they re-rendered the whole widget on each
+// one. Only the meter (and Minimal's pulsing dot) subscribe.
+type LevelSnapshot = {
+  levels: number[];
+  remoteLevels: number[];
+  dualMicLevels: number[] | null;
+  bands: AudioBands | undefined;
+};
+type LevelStore = ReturnType<typeof createLevelStore>;
+function createLevelStore() {
+  let snapshot: LevelSnapshot = {
+    levels: SILENT_LEVELS,
+    remoteLevels: SILENT_LEVELS,
+    dualMicLevels: null,
+    bands: undefined,
+  };
+  const subscribers = new Set<() => void>();
+  return {
+    get: () => snapshot,
+    update(patch: (prev: LevelSnapshot) => Partial<LevelSnapshot>) {
+      snapshot = { ...snapshot, ...patch(snapshot) };
+      subscribers.forEach((notify) => notify());
+    },
+    subscribe(notify: () => void) {
+      subscribers.add(notify);
+      return () => {
+        subscribers.delete(notify);
+      };
+    },
+  };
+}
+
 function LevelMeter({
-  levels,
-  remoteLevels,
-  bands,
+  store,
+  levels: fixedLevels,
   config,
   dualChannel = false,
   className,
 }: {
-  levels: number[];
-  remoteLevels?: number[];
-  bands?: AudioBands;
+  /// Live levels; without one, `levels` is drawn as is.
+  store?: LevelStore;
+  levels?: number[];
   config: WaveformConfig;
   dualChannel?: boolean;
   className?: string;
 }) {
+  const live = useSyncExternalStore(
+    store?.subscribe ?? noSubscribe,
+    store?.get ?? noSnapshot,
+  );
+  const levels = live
+    ? dualChannel && live.dualMicLevels
+      ? live.dualMicLevels
+      : live.levels
+    : (fixedLevels ?? SILENT_LEVELS);
+  const remoteLevels = live && dualChannel ? live.remoteLevels : undefined;
+  const bands = live?.bands;
   return (
     <div className={`relative h-full min-w-0 ${className ?? ""}`}>
       <WaveformMeter
@@ -679,10 +724,11 @@ function WidgetView() {
   // LevelMeter above. Reset to silence whenever recording isn't active, so
   // a stale "last thing you said was loud" reading doesn't linger once
   // idle/transcribing.
-  const [levels, setLevels] = useState<number[]>(SILENT_LEVELS);
-  const [remoteLevels, setRemoteLevels] = useState<number[]>(SILENT_LEVELS);
-  const [dualMicLevels, setDualMicLevels] = useState<number[] | null>(null);
-  const [audioBands, setAudioBands] = useState<AudioBands | undefined>(undefined);
+  const [levelStore] = useState(createLevelStore);
+  const setLevels = (next: number[]) => levelStore.update(() => ({ levels: next }));
+  const setRemoteLevels = (next: number[]) => levelStore.update(() => ({ remoteLevels: next }));
+  const setDualMicLevels = (next: number[] | null) => levelStore.update(() => ({ dualMicLevels: next }));
+  const setAudioBands = (next: AudioBands | undefined) => levelStore.update(() => ({ bands: next }));
   const [deviceStatus, setDeviceStatus] = useState<DeviceStatus | null>(null);
   // A mic picked in the hover menu that's still switching over (`null` is
   // "System default"); `undefined` when nothing is pending.
@@ -893,6 +939,26 @@ function WidgetView() {
     }
   }, [meetingRecording]);
 
+  // Minimal mode has no room for a multi-bar meter, so the record dot
+  // itself pulses with the latest input level: the same "audio is coming
+  // through" signal, scaled to fit a 46x46 icon. Set on the element, not
+  // through state, so it doesn't re-render the widget per level.
+  const pulseDotRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const dot = pulseDotRef.current;
+    if (!dot) return;
+    dot.style.transform = "";
+    if (mode !== "minimal" || phase !== "recording") return;
+    const unsubscribe = levelStore.subscribe(() => {
+      const levels = levelStore.get().levels;
+      dot.style.transform = `scale(${1 + (levels[levels.length - 1] ?? 0) * 0.6})`;
+    });
+    return () => {
+      unsubscribe();
+      dot.style.transform = "";
+    };
+  }, [mode, phase, levelStore]);
+
   const inFlightTranscriptionsRef = useRef(0);
 
   useEffect(() => {
@@ -997,7 +1063,7 @@ function WidgetView() {
       // Settings' Mic Check emits global audio-level events; ignore them while
       // the floating widget isn't actively recording so idle Pill/Notch stay still.
       if (phaseRef.current !== "recording") return;
-      setLevels((prev) => [...prev.slice(1), e.payload]);
+      levelStore.update((prev) => ({ levels: [...prev.levels.slice(1), e.payload] }));
     });
     const unlistenBands = listen<AudioBands>("audio-bands", (e) => {
       if (phaseRef.current !== "recording") return;
@@ -1005,8 +1071,10 @@ function WidgetView() {
     });
     const unlistenDualLevel = listen<{ mic: number; system: number }>("audio-dual-level", (e) => {
       if (phaseRef.current !== "recording") return;
-      setRemoteLevels((prev) => [...prev.slice(1), e.payload.system]);
-      setDualMicLevels((prev) => [...(prev ?? SILENT_LEVELS).slice(1), e.payload.mic]);
+      levelStore.update((prev) => ({
+        remoteLevels: [...prev.remoteLevels.slice(1), e.payload.system],
+        dualMicLevels: [...(prev.dualMicLevels ?? SILENT_LEVELS).slice(1), e.payload.mic],
+      }));
     });
     const unlistenRecordingError = listen<string>("recording-error", (event) => {
       dictatingRef.current = false;
@@ -1868,9 +1936,7 @@ function WidgetView() {
                   ? "bg-error shadow-[0_0_12px] shadow-error"
                   : "bg-neutral-content/45"
           }`}
-          // Minimal mode has no room for a multi-bar meter, so instead the
-          // dot itself pulses with the latest input level — same "is audio
-          // actually coming through" signal, scaled to fit a 46x46 icon.
+          ref={pulseDotRef}
           style={
             phase === "transcribing"
               ? {
@@ -1882,9 +1948,7 @@ function WidgetView() {
                     backgroundColor: "var(--dw-refine)",
                     boxShadow: "0 0 14px var(--dw-refine)",
                   }
-                : mode === "minimal" && phase === "recording"
-                  ? { transform: `scale(${1 + (levels[levels.length - 1] ?? 0) * 0.6})` }
-                  : undefined
+                : undefined
           }
         />
       )}
@@ -1917,8 +1981,6 @@ function WidgetView() {
     (showSetup ? (setupTitle ?? null) : null) ??
     (micName ? `${phaseLabel} · Mic: ${micName}` : phaseLabel);
   const dualActive = meetingRecording !== null && !dictating;
-  const meterLevels = dualActive && dualMicLevels ? dualMicLevels : levels;
-  const meterRemoteLevels = dualActive ? remoteLevels : undefined;
   const widgetPhase = justPasted ? "pasted" : phase;
   const activeColorway = getWaveformColorway(waveformConfig.colorway);
 
@@ -2108,9 +2170,7 @@ function WidgetView() {
             <>
               {(phase === "recording" ? agentQuestionLine : null) ?? (
                 <LevelMeter
-                  levels={meterLevels}
-                  remoteLevels={meterRemoteLevels}
-                  bands={audioBands}
+                  store={levelStore}
                   config={waveformConfig}
                   dualChannel={dualActive}
                   className={`flex-1 group-hover:hidden ${phase === "idle" ? "opacity-40 grayscale" : ""}`}
@@ -2180,9 +2240,7 @@ function WidgetView() {
                   ) : phase === "recording" ? (
                     (agentQuestionLine ?? (
                       <LevelMeter
-                        levels={meterLevels}
-                        remoteLevels={meterRemoteLevels}
-                        bands={audioBands}
+                        store={levelStore}
                         config={waveformConfig}
                         dualChannel={dualActive}
                         className="flex-1"
@@ -2268,9 +2326,7 @@ function WidgetView() {
               <>
                 {agentQuestionLine ?? (
                   <LevelMeter
-                    levels={meterLevels}
-                    remoteLevels={meterRemoteLevels}
-                    bands={audioBands}
+                    store={levelStore}
                     config={waveformConfig}
                     dualChannel={dualActive}
                     className="flex-1"
@@ -2366,9 +2422,7 @@ function WidgetView() {
             <div className="flex h-6 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing" onMouseDown={startDrag}>
               {agentQuestionLine ?? (
                 <LevelMeter
-                  levels={meterLevels}
-                  remoteLevels={meterRemoteLevels}
-                  bands={audioBands}
+                  store={levelStore}
                   config={waveformConfig}
                   dualChannel={dualActive}
                   className="flex-1"
@@ -2486,9 +2540,7 @@ function WidgetView() {
           <div className="flex h-6 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing" onMouseDown={startDrag}>
             {agentQuestionLine ?? (
               <LevelMeter
-                levels={meterLevels}
-                remoteLevels={meterRemoteLevels}
-                bands={audioBands}
+                store={levelStore}
                 config={waveformConfig}
                 dualChannel={dualActive}
                 className="flex-1"

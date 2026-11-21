@@ -37,10 +37,17 @@ function clamp01(v: number): number {
   return v;
 }
 
-function applySensitivity(raw: number, sensitivity: number): number {
+// Levels arrive linear in decibels (-60 dB empty, -3 dB full), where
+// ordinary speech already sits at 55-80%, so bars looked pinned near the
+// top whenever you talked. Expanding the curve spreads speech out: roughly
+// -45 dB (quiet) ~10%, -25 dB (normal) ~40%, -12 dB (loud) ~75% at 1x,
+// before the sensitivity gain. Display only; nothing else reads this.
+export const LEVEL_EXPANSION = 1.8;
+
+export function applySensitivity(raw: number, sensitivity: number): number {
   const clamped = clamp01(raw);
   if (clamped <= 0.002) return 0;
-  const scaled = clamped * sensitivity;
+  const scaled = Math.pow(clamped, LEVEL_EXPANSION) * sensitivity;
   if (scaled <= 0.85) return scaled;
   return Math.min(1, 0.85 + (1 - Math.exp(-(scaled - 0.85) * 3.2)) * 0.15);
 }
@@ -1154,8 +1161,10 @@ export function WaveformMeter({
         );
       }
 
+      // The demo (Settings > Appearance preview) only runs while you're
+      // looking at Settings, not while it sits behind other windows.
       const stillActive =
-        isDemo ||
+        (isDemo && document.hasFocus()) ||
         liveLocal ||
         liveRemote ||
         activeBands !== null ||
@@ -1171,11 +1180,13 @@ export function WaveformMeter({
       if (!document.hidden) scheduleNext();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
     scheduleNext();
 
     return () => {
       wakeRef.current = () => {};
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
     };
   }, []);
