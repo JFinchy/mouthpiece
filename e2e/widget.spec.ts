@@ -138,6 +138,23 @@ test.describe("widget", () => {
     await expect(airhug).toHaveClass(/\bsel\b/);
   });
 
+  test("errors read as a headline and detail, and the small styles grow to show them", async ({
+    page,
+    consoleErrors: _,
+  }) => {
+    await open(page, "widget", { widgetMode: "pill" });
+    await emit(page, "recording-started");
+    await emit(page, "recording-stopped", "/tmp/x.wav");
+    await emit(page, "transcript-error", "no speech detected. Check that the right microphone is selected (os error 2)");
+    const note = page.getByTestId("error-note");
+    await expect(note).toBeVisible();
+    await expect(note.locator(".dw-error-headline")).toHaveText("No speech detected");
+    await expect(note.locator(".dw-error-detail")).toHaveText("Check that the right microphone is selected.");
+    await expect
+      .poll(async () => (await calls(page, "set_widget_size")).some((size) => (size as { width: number }).width === 280))
+      .toBe(true);
+  });
+
   // Every style offers the same hover menu; the small ones grow into the
   // Compact layout while it's open, and go back when the mouse leaves.
   for (const style of ["minimal", "pill", "compact", "stacked", "notch", "caption", "detailed"] as const) {

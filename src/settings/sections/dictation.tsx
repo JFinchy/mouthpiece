@@ -1409,8 +1409,8 @@ export function GeneralSection({
             <span className="text-xs">Widget style</span>
             <WidgetStylePicker value={widgetMode} onChange={changeWidgetMode} />
             <span className="text-[11px] opacity-60">
-              Hover-popover styles open quick controls on cursor hover; Minimal, Pill, and Notch switch via
-              right-click or the menu bar icon.
+              Hover over the widget for quick controls (microphone, mode, style). Right-click it for the full
+              menu.
             </span>
           </div>
 

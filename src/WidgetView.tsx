@@ -1,3 +1,4 @@
+import { ErrorNote } from "./ui/errorText";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -1248,6 +1249,10 @@ function WidgetView() {
   // the window height mid-click.
   const flyoutOpen = flyoutHovered && !paused && !detectedCall && !endedCall && !savedMeeting;
   flyoutOpenRef.current = flyoutOpen;
+  // Pill, Notch and Minimal can't fit an error ("No speech dete…", or just a
+  // red ring), so while one shows they grow into the Compact layout too.
+  const smallErrorShowing = isSmallStyle(mode) && flashVisible && isError && message !== null;
+  const smallShowsCompact = flyoutOpen || smallErrorShowing;
 
   useEffect(() => {
     if (!modeLoaded) return;
@@ -1266,6 +1271,12 @@ function WidgetView() {
         invoke("set_widget_size", compactFlyoutSize(modes.length, micRows.length, waveformConfig.show_in_flyout)).catch(
           (err) => console.error("set_widget_size failed:", err),
         );
+      } else if (smallErrorShowing) {
+        smallExpandedRef.current = true;
+        invoke(
+          "set_widget_size",
+          errorHeight ? { width: COMPACT_WIDTH, height: errorHeight } : COMPACT_EXPANDED_SIZE,
+        ).catch((err) => console.error("set_widget_size failed:", err));
       } else if (smallExpandedRef.current) {
         smallExpandedRef.current = false;
         if (resting) {
@@ -1291,14 +1302,25 @@ function WidgetView() {
           : COMPACT_EXPANDED_SIZE
         : { width: COMPACT_WIDTH, height: COMPACT_BASE_SIZE.height + extra };
     invoke("set_widget_size", size).catch((err) => console.error("set_widget_size failed:", err));
-  }, [modeLoaded, mode, flashVisible, isError, flyoutOpen, modes.length, micRows.length, errorHeight, waveformConfig.show_in_flyout]);
+  }, [
+    modeLoaded,
+    mode,
+    flashVisible,
+    isError,
+    flyoutOpen,
+    smallErrorShowing,
+    modes.length,
+    micRows.length,
+    errorHeight,
+    waveformConfig.show_in_flyout,
+  ]);
 
   // How tall the compact window needs to be to show the whole error.
   // Measured from the message itself (its full height, ignoring the line
   // clamp), so a short error stays small and a long one isn't cut off.
   useLayoutEffect(() => {
     const el = compactMessageRef.current;
-    if ((mode !== "compact" && mode !== "stacked") || !flashVisible || !isError || !el) {
+    if ((mode !== "compact" && mode !== "stacked" && !isSmallStyle(mode)) || !flashVisible || !isError || !el) {
       setErrorHeight(null);
       return;
     }
@@ -2132,7 +2154,7 @@ function WidgetView() {
     </div>
   );
 
-  if (mode === "pill" && !flyoutOpen) {
+  if (mode === "pill" && !smallShowsCompact) {
     return (
       <main
         onContextMenu={openMenu}
@@ -2190,7 +2212,7 @@ function WidgetView() {
     );
   }
 
-  if (mode === "notch" && !flyoutOpen) {
+  if (mode === "notch" && !smallShowsCompact) {
     return (
       <main
         onContextMenu={openMenu}
@@ -2293,7 +2315,7 @@ function WidgetView() {
       ) : busy ? (
         <span className="opacity-60">{shortStatus}</span>
       ) : flashing && isError ? (
-        <span className="text-error">{message}</span>
+        <ErrorNote text={message!} />
       ) : lastPasted ? (
         <span className="opacity-75" data-testid="last-pasted">
           {renderRichCaption(lastPasted)}
@@ -2352,8 +2374,14 @@ function WidgetView() {
             ) : justPasted ? (
               <PastedBadge className="text-xs" />
             ) : (
-              <span className={`shrink-0 truncate text-xs ${statusTone || "opacity-75"}`}>
-                {phase === "idle" && !flashing && !meetingProcessing && lastPasted ? "Pasted" : shortStatus}
+              <span
+                className={`min-w-0 truncate text-xs ${flashing && isError ? "opacity-75" : statusTone || "opacity-75"}`}
+              >
+                {flashing && isError
+                  ? idleLabel
+                  : phase === "idle" && !flashing && !meetingProcessing && lastPasted
+                    ? "Pasted"
+                    : shortStatus}
               </span>
             )}
           </div>
@@ -2381,7 +2409,7 @@ function WidgetView() {
     );
   }
 
-  if (mode === "minimal" && !flyoutOpen) {
+  if (mode === "minimal" && !smallShowsCompact) {
     return (
       <main
         onContextMenu={openMenu}
@@ -2494,15 +2522,17 @@ function WidgetView() {
         ) : (
           <p
             className={`whitespace-pre-wrap text-xs ${flyoutOpen ? "line-clamp-2 shrink-0" : "flex-1 overflow-y-auto"} ${
-              isError || (!message && setupProblem)
-                ? "text-error"
+              isError && message
+                ? ""
+                : isError || (!message && setupProblem)
+                  ? "text-error"
                 : micSilent || (!message && warning)
                   ? "text-warning"
                   : "opacity-60"
             }`}
           >
             {micSilent ??
-              message ??
+              (isError && message ? <ErrorNote text={message} lines={flyoutOpen ? 1 : 5} /> : message) ??
               (setupProblem ? `${setupProblem.title}. ${setupProblem.detail}` : null) ??
               warning?.full ??
               `Ready to dictate${micName ? ` with ${micName}` : ""}. Press ${hotkey ?? "the hotkey"} or click the button to start.`}
@@ -2578,12 +2608,20 @@ function WidgetView() {
           <span
             ref={compactMessageRef}
             className={`flex-1 cursor-grab active:cursor-grabbing ${
-              flashing && isError ? "line-clamp-6 text-xs leading-snug" : "truncate text-sm"
-            } ${!flashing && phase === "idle" && warning ? "text-warning" : "opacity-75"}`}
+              flashing && isError ? "py-0.5" : "truncate text-sm"
+            } ${!flashing && phase === "idle" && warning ? "text-warning" : flashing && isError ? "" : "opacity-75"}`}
             onMouseDown={startDrag}
             title={flashing ? (message ?? undefined) : phase === "idle" ? warning?.full : undefined}
           >
-            {flashing ? message : phase === "idle" && warning ? warning.short : idleLabel}
+            {flashing && isError ? (
+              <ErrorNote text={message!} lines={5} />
+            ) : flashing ? (
+              message
+            ) : phase === "idle" && warning ? (
+              warning.short
+            ) : (
+              idleLabel
+            )}
           </span>
         )}
         {meetingEndedPill}

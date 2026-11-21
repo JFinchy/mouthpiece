@@ -101,8 +101,8 @@ test.describe("settings", () => {
     await page.getByPlaceholder("Add a term (e.g. kubectl)").fill("Hammerspoon");
     await page.getByRole("button", { name: "Add", exact: true }).first().click();
     const toast = page.getByTestId("toast");
-    await expect(toast).toContainText("Couldn't save vocabulary");
-    await expect(toast).toContainText("disk full");
+    await expect(toast).toContainText("Couldn't save your vocabulary");
+    await expect(toast).toContainText("Disk full.");
   });
 
   test("project names can be turned off and show the detected project", async ({ page }) => {
