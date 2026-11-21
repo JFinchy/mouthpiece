@@ -6,6 +6,7 @@ place with a one-line note.
 
 ## Critical
 
+- [ ] Picking a mic (checklist, widget mid-recording, iPhone), hover menu in every style, error look - see `mic-picking-and-hover-menus.md`
 - [ ] Rename to Mouthpiece: an updated Dev Whisper keeps its data, hook and login item - see `rename-to-mouthpiece.md`
 - [ ] Microphone permission in the built app (prompt, denied, MDM-blocked states) - see `mic-permission.md`
 - [ ] Production hardening: CSP in the built app, single instance, setup checklist, verified downloads - see `production-hardening.md`
