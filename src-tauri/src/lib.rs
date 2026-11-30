@@ -381,6 +381,11 @@ pub fn run() {
                         discard::on_escape(app);
                         return;
                     }
+                    // ⇧Esc is only registered while a dictation is paused.
+                    if event.state == PressState::Pressed && *triggered == discard::resume_key() {
+                        discard::resume(app);
+                        return;
+                    }
                     if event.state == PressState::Pressed
                         && app
                             .try_state::<agents::AgentState>()
@@ -774,6 +779,8 @@ pub fn run() {
                 // tauri.conf.json's fixed 220x60 is only the Compact-mode
                 // size; apply whatever mode was last saved before positioning
                 // and showing the window.
+                #[cfg(target_os = "macos")]
+                widget::follow_across_spaces(&widget);
                 let (width, height) = saved_config.widget_mode.base_size();
                 let _ = widget.set_size(tauri::LogicalSize::new(width, height));
                 if saved_config.widget_mode == widget::WidgetMode::Notch {

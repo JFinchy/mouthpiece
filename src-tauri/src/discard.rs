@@ -8,7 +8,8 @@
 //!
 //! Esc is a global hotkey only while recording, and every press is passed
 //! on to the app in front, so Mouthpiece reacts to Esc without taking it
-//! away from anything else.
+//! away from anything else. ⇧Esc resumes, and is registered only while a
+//! dictation is paused.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -86,6 +87,14 @@ pub fn escape() -> Shortcut {
     Shortcut::new(None, Code::Escape)
 }
 
+/// ⇧Esc: resume a paused dictation. Shown next to the widget's Resume.
+pub fn resume_key() -> Shortcut {
+    Shortcut::new(
+        Some(tauri_plugin_global_shortcut::Modifiers::SHIFT),
+        Code::Escape,
+    )
+}
+
 #[derive(Default)]
 pub struct DiscardState {
     /// A paste is being prepared (transcribing or refining).
@@ -110,13 +119,30 @@ pub fn grab_escape(app: &AppHandle) {
 }
 
 pub fn release_escape(app: &AppHandle) {
+    release_resume_key(app);
     if escape_is_users_hotkey(app) {
         return;
     }
     key_op(app, KeyOp::Unregister(escape()));
 }
 
+fn grab_resume_key(app: &AppHandle) {
+    if !is_users_hotkey(app, resume_key()) {
+        key_op(app, KeyOp::Register(resume_key()));
+    }
+}
+
+fn release_resume_key(app: &AppHandle) {
+    if !is_users_hotkey(app, resume_key()) {
+        key_op(app, KeyOp::Unregister(resume_key()));
+    }
+}
+
 fn escape_is_users_hotkey(app: &AppHandle) -> bool {
+    is_users_hotkey(app, escape())
+}
+
+fn is_users_hotkey(app: &AppHandle, key: Shortcut) -> bool {
     let current = app
         .state::<crate::shortcut::PushToTalkState>()
         .current
@@ -126,7 +152,7 @@ fn escape_is_users_hotkey(app: &AppHandle) -> bool {
     [current.clone(), crate::shortcut::skip_variant(&current)]
         .iter()
         .filter_map(|c| crate::shortcut::to_shortcut(c).ok())
-        .any(|s| s == escape())
+        .any(|s| s == key)
 }
 
 /// Called when a recording's processing starts and ends.
@@ -190,6 +216,7 @@ pub fn pause(app: &AppHandle) {
         return;
     }
     recording.audio.set_paused(true);
+    grab_resume_key(app);
     crate::applog!("recording: paused");
     let _ = app.emit("dictation-paused", ());
 }
@@ -203,6 +230,7 @@ pub fn resume(app: &AppHandle) {
         return;
     }
     recording.audio.set_paused(false);
+    release_resume_key(app);
     crate::applog!("recording: resumed");
     let _ = app.emit("dictation-resumed", ());
 }

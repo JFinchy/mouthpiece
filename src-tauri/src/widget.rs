@@ -292,6 +292,27 @@ pub fn hide_idle_widget(app: AppHandle) {
     }
 }
 
+/// Keeps the widget with you: on every desktop (Space), over full-screen
+/// apps, and in place during Mission Control. Without this macOS pins it to
+/// the Space it first appeared on, so switching desktops left it behind.
+/// Must run on the main thread (the setup hook does).
+#[cfg(target_os = "macos")]
+pub fn follow_across_spaces(window: &tauri::WebviewWindow) {
+    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior as B};
+    let Ok(ptr) = window.ns_window() else {
+        return;
+    };
+    // SAFETY: Tauri hands back the live NSWindow behind this webview
+    // window, and we're on the main thread.
+    let ns_window: &NSWindow = unsafe { &*(ptr as *const NSWindow) };
+    let behavior = (ns_window.collectionBehavior() - B::MoveToActiveSpace - B::Managed)
+        | B::CanJoinAllSpaces
+        | B::FullScreenAuxiliary
+        | B::Stationary
+        | B::IgnoresCycle;
+    ns_window.setCollectionBehavior(behavior);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

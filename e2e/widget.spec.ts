@@ -422,14 +422,30 @@ test.describe("widget", () => {
     await expect(controls).toHaveCount(0);
   });
 
-  test("the paused hint spells out the keys", async ({ page, consoleErrors: _ }) => {
+  test("the paused choices show their keys", async ({ page, consoleErrors: _ }) => {
     await open(page, "widget", { widgetMode: "detailed" });
     await emit(page, "recording-started");
     await emit(page, "dictation-paused");
-    await expect(page.getByTestId("paused-hint")).toContainText("Esc to delete it");
+    await expect(page.getByTestId("paused-resume")).toContainText("⇧Esc");
+    await expect(page.getByTestId("paused-transcribe")).toContainText("⇧⌘Space");
+    await expect(page.getByTestId("paused-delete")).toContainText("Esc");
+    await expect(page.getByTestId("paused-hint")).toBeVisible();
     await emit(page, "recording-stopped", "/tmp/x.wav");
     await expect(page.getByTestId("paused-hint")).toHaveCount(0);
   });
+
+  // Pill, Notch and Minimal have no room for three buttons, so they show
+  // the Compact layout while paused, keys included.
+  for (const style of ["pill", "notch", "minimal"] as const) {
+    test(`the ${style} widget shows the paused choices and their keys`, async ({ page, consoleErrors: _ }) => {
+      await open(page, "widget", { widgetMode: style });
+      await emit(page, "recording-started");
+      await emit(page, "dictation-paused");
+      await expect(page.getByTestId("paused-resume")).toContainText("⇧Esc");
+      await page.getByTestId("paused-resume").click();
+      await expect.poll(() => calls(page, "resume_dictation")).toHaveLength(1);
+    });
+  }
 
   test("cancelling a paste is offered while it's prepared", async ({ page, consoleErrors: _ }) => {
     await open(page, "widget");

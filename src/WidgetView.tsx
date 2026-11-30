@@ -39,6 +39,8 @@ export const WIDGET_STYLES: { id: WidgetMode; label: string }[] = [
 const STACKED_EXTRA = 6;
 // Notch: small while idle, wider while recording or showing something.
 const NOTCH_IDLE = { width: 184, height: 32 };
+// Resumes a paused dictation (registered by the backend only while paused).
+const RESUME_KEY = "⇧Esc";
 // Pill, Notch and Minimal have no room for the hover menu, so while it's
 // open they show the Compact layout with the menu under it.
 const SMALL_STYLE_SIZE: Partial<Record<WidgetMode, { width: number; height: number }>> = {
@@ -1252,7 +1254,10 @@ function WidgetView() {
   // Pill, Notch and Minimal can't fit an error ("No speech dete…", or just a
   // red ring), so while one shows they grow into the Compact layout too.
   const smallErrorShowing = isSmallStyle(mode) && flashVisible && isError && message !== null;
-  const smallShowsCompact = flyoutOpen || smallErrorShowing;
+  // Same while a dictation is paused, for Resume / Transcribe / Delete and
+  // their keys.
+  const smallPausedShowing = isSmallStyle(mode) && paused && phase === "recording";
+  const smallShowsCompact = flyoutOpen || smallErrorShowing || smallPausedShowing;
 
   useEffect(() => {
     if (!modeLoaded) return;
@@ -1271,6 +1276,9 @@ function WidgetView() {
         invoke("set_widget_size", compactFlyoutSize(modes.length, micRows.length, waveformConfig.show_in_flyout)).catch(
           (err) => console.error("set_widget_size failed:", err),
         );
+      } else if (smallPausedShowing) {
+        smallExpandedRef.current = true;
+        invoke("set_widget_size", COMPACT_BASE_SIZE).catch((err) => console.error("set_widget_size failed:", err));
       } else if (smallErrorShowing) {
         smallExpandedRef.current = true;
         invoke(
@@ -1309,6 +1317,7 @@ function WidgetView() {
     isError,
     flyoutOpen,
     smallErrorShowing,
+    smallPausedShowing,
     modes.length,
     micRows.length,
     errorHeight,
@@ -1806,65 +1815,75 @@ function WidgetView() {
   // Paused with Esc: what happens next. The narrow styles get icons, with
   // the keys in each tooltip; the roomier ones spell the keys out below.
   const transcribeKey = hotkey ?? "the hotkey";
+  // Pill, Notch and Minimal show the Compact layout while paused (see
+  // smallShowsCompact), so every style has room for the keys.
+  const pausedRoomy = mode === "detailed" || mode === "caption";
+  const resumeIcon = (
+    <svg aria-hidden="true" viewBox="0 0 12 12" width="9" height="9">
+      <path d="M3.5 2.2v7.6L9.6 6z" fill="currentColor" />
+    </svg>
+  );
+  const transcribeIcon = (
+    <svg aria-hidden="true" viewBox="0 0 12 12" width="10" height="10">
+      <path d="M2.5 6.3l2.4 2.4 4.6-5" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+  const deleteIcon = (
+    <svg aria-hidden="true" viewBox="0 0 12 12" width="10" height="10">
+      <path d="M2.5 3.5h7M5 3.5V2.4h2v1.1M3.5 3.5l.5 6.1h4l.5-6.1" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+  const pausedButton = (
+    label: string,
+    icon: ReactNode,
+    keys: string,
+    title: string,
+    variant: string,
+    testId: string,
+    onClick: () => void,
+  ) => (
+    <button
+      type="button"
+      className={`dw-choice-btn ${variant}`}
+      onClick={onClick}
+      title={`${title} (${keys})`}
+      aria-label={label}
+      aria-keyshortcuts={keys}
+      data-testid={testId}
+    >
+      {pausedRoomy ? label : icon}
+      <kbd className="dw-keycap">{keys}</kbd>
+    </button>
+  );
   const pausedControls = isPaused ? (
     <span
-      className="flex min-w-0 flex-1 items-center justify-end gap-1"
+      className={`flex min-w-0 items-center gap-1 ${pausedRoomy ? "flex-wrap justify-start" : "flex-1 justify-end"}`}
       onMouseDown={(e) => e.stopPropagation()}
       role="group"
       aria-label="Recording paused"
       data-testid="paused-controls"
     >
-      <button
-        type="button"
-        className="dw-choice-btn"
-        onClick={() => invoke("resume_dictation").catch(actionFailed("resume the recording"))}
-        title="Keep recording"
-        aria-label="Resume"
-        data-testid="paused-resume"
-      >
-        {narrow ? (
-          <svg aria-hidden="true" viewBox="0 0 12 12" width="9" height="9">
-            <path d="M3.5 2.2v7.6L9.6 6z" fill="currentColor" />
-          </svg>
-        ) : (
-          "Resume"
-        )}
-      </button>
-      <button
-        type="button"
-        className="dw-choice-btn dw-choice-primary"
-        onClick={toggleRecording}
-        title={`Transcribe and paste what you said (${transcribeKey})`}
-        aria-label="Transcribe"
-        data-testid="paused-transcribe"
-      >
-        {narrow ? (
-          <svg aria-hidden="true" viewBox="0 0 12 12" width="10" height="10">
-            <path d="M2.5 6.3l2.4 2.4 4.6-5" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        ) : (
-          "Transcribe"
-        )}
-      </button>
-      <button
-        type="button"
-        className="dw-choice-btn dw-choice-danger"
-        onClick={() => invoke("delete_dictation").catch(actionFailed("delete the recording"))}
-        title="Delete this recording (Esc)"
-        aria-label="Delete"
-        data-testid="paused-delete"
-      >
-        {narrow ? (
-          <svg aria-hidden="true" viewBox="0 0 12 12" width="10" height="10">
-            <path d="M2.5 3.5h7M5 3.5V2.4h2v1.1M3.5 3.5l.5 6.1h4l.5-6.1" stroke="currentColor" strokeWidth="1.3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        ) : (
-          "Delete"
-        )}
-      </button>
+      {pausedButton("Resume", resumeIcon, RESUME_KEY, "Keep recording", "", "paused-resume", () =>
+        invoke("resume_dictation").catch(actionFailed("resume the recording")),
+      )}
+      {pausedButton(
+        "Transcribe",
+        transcribeIcon,
+        transcribeKey,
+        "Transcribe and paste what you said",
+        "dw-choice-primary",
+        "paused-transcribe",
+        toggleRecording,
+      )}
+      {pausedButton("Delete", deleteIcon, "Esc", "Delete this recording", "dw-choice-danger", "paused-delete", () =>
+        invoke("delete_dictation").catch(actionFailed("delete the recording")),
+      )}
     </span>
   ) : null;
-  const pausedHint = `Paused, nothing is being recorded. Press ${transcribeKey} to transcribe what you said, Esc to delete it, or Resume to keep going.`;
+
+  // Under the buttons in Detailed and Caption, which already show the keys.
+  const pausedNote = "Nothing is being recorded while paused.";
+  const pausedHint = `Paused, nothing is being recorded. ${RESUME_KEY} resumes, ${transcribeKey} transcribes what you said, Esc deletes it.`;
 
   const recordButton = (
     <button
@@ -2299,8 +2318,11 @@ function WidgetView() {
   if (mode === "caption") {
     const body =
       isPaused ? (
-        <span className="opacity-70" data-testid="paused-hint">
-          {pausedHint}
+        <span className="flex flex-col gap-1.5">
+          {pausedControls}
+          <span className="text-xs opacity-60" data-testid="paused-hint">
+            {pausedNote}
+          </span>
         </span>
       ) : phase === "recording" ? (
         micSilent ? (
@@ -2340,10 +2362,7 @@ function WidgetView() {
             onMouseDown={showProgress ? undefined : startDrag}
           >
             {isPaused ? (
-              <>
-                <span className="shrink-0 text-xs text-warning">Paused</span>
-                {pausedControls}
-              </>
+              <span className="shrink-0 text-xs text-warning">Paused</span>
             ) : phase === "recording" && !micSilent ? (
               <>
                 {agentQuestionLine ?? (
@@ -2398,12 +2417,17 @@ function WidgetView() {
             {updateAvailable && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-accent" />}
           </button>
         </div>
-        <p
-          className={`dw-caption-text text-sm leading-snug ${flyoutOpen ? "line-clamp-2 shrink-0" : "line-clamp-3 flex-1"}`}
-          onMouseDown={startDrag}
-        >
-          {body}
-        </p>
+        {isPaused ? (
+          // Buttons, so not clamped like caption text (which cut them off).
+          <div className={flyoutOpen ? "shrink-0" : "flex-1"}>{body}</div>
+        ) : (
+          <p
+            className={`dw-caption-text text-sm leading-snug ${flyoutOpen ? "line-clamp-2 shrink-0" : "line-clamp-3 flex-1"}`}
+            onMouseDown={startDrag}
+          >
+            {body}
+          </p>
+        )}
         {flyoutOpen && flyoutPanel}
       </main>
     );
@@ -2437,7 +2461,7 @@ function WidgetView() {
         <div className="flex items-center gap-2">
           {recordButton}
           {isPaused ? (
-            pausedControls
+            <span className="flex-1 text-sm text-warning">Paused</span>
           ) : phase === "recording" && micSilent ? (
             <span
               className="flex-1 cursor-grab truncate text-sm text-warning active:cursor-grabbing"
@@ -2509,9 +2533,12 @@ function WidgetView() {
           </button>
         </div>
         {isPaused ? (
-          <p className={`text-xs text-warning ${flyoutOpen ? "shrink-0" : "flex-1"}`} data-testid="paused-hint">
-            {pausedHint}
-          </p>
+          <div className={`flex flex-col gap-1.5 ${flyoutOpen ? "shrink-0" : "flex-1"}`}>
+            {pausedControls}
+            <p className="text-xs opacity-60" data-testid="paused-hint">
+              {pausedNote}
+            </p>
+          </div>
         ) : phase === "recording" && liveText && !micSilent ? (
           <p
             className={`dw-caption-text overflow-hidden text-sm leading-snug ${flyoutOpen ? "line-clamp-2 shrink-0" : "flex-1"}`}
@@ -2627,15 +2654,18 @@ function WidgetView() {
         {meetingEndedPill}
         {showSwitchMic && switchMicButton}
         {discardButton}
-        <button
-          className="btn btn-ghost btn-circle relative h-7 w-7 min-h-0"
-          onClick={openSettings}
-          aria-label={updateAvailable ? `Open settings — update to v${updateAvailable} available` : "Open settings"}
-          title={updateAvailable ? `Update to v${updateAvailable} available` : undefined}
-        >
-          <GearIcon />
-          {updateAvailable && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-accent" />}
-        </button>
+        {/* Hidden while paused: the three choices and their keys need the room. */}
+        {!isPaused && (
+          <button
+            className="btn btn-ghost btn-circle relative h-7 w-7 min-h-0"
+            onClick={openSettings}
+            aria-label={updateAvailable ? `Open settings — update to v${updateAvailable} available` : "Open settings"}
+            title={updateAvailable ? `Update to v${updateAvailable} available` : undefined}
+          >
+            <GearIcon />
+            {updateAvailable && <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-accent" />}
+          </button>
+        )}
       </div>
       {mode === "stacked" && !flyoutOpen && (
         <div className="dw-second-line" data-testid="second-line">

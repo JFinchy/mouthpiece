@@ -672,6 +672,22 @@ body:has(.dw-widget) {
   outline: 2px solid var(--dw-accent);
   outline-offset: 1px;
 }
+/* The key that does the same thing, inside the button ("Resume ⇧Esc"). */
+.dw-keycap {
+  margin-left: 4px;
+  margin-right: -3px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  color: currentColor;
+  opacity: 0.7;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
 .dw-choice-primary {
   color: var(--dw-accent);
   background: color-mix(in srgb, var(--dw-accent) 16%, transparent);

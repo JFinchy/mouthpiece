@@ -57,6 +57,8 @@ objc2-app-kit = { version = "0.3", features = [
     "NSImage",
     "NSImageRep",
     "NSBitmapImageRep",
+    "NSResponder",
+    "NSWindow",
 ] }
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVCaptureDevice", "AVMediaFormat", "block2"] }
 objc2-foundation = "0.3"
