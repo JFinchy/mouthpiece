@@ -1185,6 +1185,11 @@ pub fn set_input_device(app: AppHandle, name: Option<String>) {
 /// away instead of at the next one. Without that, picking a mic while
 /// recording looked like it did nothing.
 pub fn pick_mic_now(app: &AppHandle, name: Option<String>) {
+    // One pick at a time: `set_input_device` runs off the main thread, so
+    // two quick picks could otherwise interleave and leave the recording on
+    // the first mic while the second is saved as the choice.
+    static PICKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = PICKING.lock().unwrap_or_else(|e| e.into_inner());
     let state = app.state::<RecordingState>();
     let from = current_mic_name(&state);
     state.audio.set_device(name.clone());

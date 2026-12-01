@@ -486,8 +486,6 @@ pub fn is_recording(app: &AppHandle) -> bool {
         .is_some_and(|s| lock(&s.recording).is_some())
 }
 
-/// Current RMS level of the system audio tap while a meeting is recording,
-/// or 0.0 if no system tap is active.
 /// What the widget's "Them" lane says about the call's side of a meeting.
 /// The failure worth catching is a meeting that records only you: the call
 /// plays somewhere Mouthpiece can't hear, or system audio isn't captured.
@@ -499,8 +497,8 @@ pub enum CallAudio {
     NotHeardYet,
     /// The call was heard, then nothing for a long while.
     WentQuiet,
-    /// System audio isn't being captured at all (macOS before 14.4, or
-    /// access denied): only the mic is recorded.
+    /// System audio isn't being captured at all (macOS before 14.4, access
+    /// denied, or the tap failed to start): only the mic is recorded.
     NotCaptured,
 }
 
@@ -551,6 +549,8 @@ impl CallAudioWatch {
     }
 }
 
+/// Current RMS level of the system audio tap while a meeting is recording,
+/// or 0.0 if no system tap is active.
 pub fn current_system_audio_level(app: &AppHandle) -> f32 {
     app.try_state::<MeetingState>()
         .and_then(|s| {

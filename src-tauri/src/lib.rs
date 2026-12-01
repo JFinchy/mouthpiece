@@ -381,8 +381,11 @@ pub fn run() {
                         discard::on_escape(app);
                         return;
                     }
-                    // ⇧Esc is only registered while a dictation is paused.
-                    if event.state == PressState::Pressed && *triggered == discard::resume_key() {
+                    // ⇧Esc is only registered while a dictation is paused,
+                    // unless it's the user's own hotkey, handled below.
+                    if event.state == PressState::Pressed
+                        && discard::is_resume_press(app, triggered)
+                    {
                         discard::resume(app);
                         return;
                     }

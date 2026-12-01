@@ -142,6 +142,13 @@ fn escape_is_users_hotkey(app: &AppHandle) -> bool {
     is_users_hotkey(app, escape())
 }
 
+/// Whether a global-shortcut press is ⇧Esc meant for resuming. Not when
+/// ⇧Esc is the user's own hotkey (or its paste-as-is variant, which it is
+/// when the hotkey is Esc): that press belongs to the hotkey.
+pub fn is_resume_press(app: &AppHandle, triggered: &Shortcut) -> bool {
+    *triggered == resume_key() && !is_users_hotkey(app, resume_key())
+}
+
 fn is_users_hotkey(app: &AppHandle, key: Shortcut) -> bool {
     let current = app
         .state::<crate::shortcut::PushToTalkState>()
@@ -149,7 +156,12 @@ fn is_users_hotkey(app: &AppHandle, key: Shortcut) -> bool {
         .lock()
         .unwrap()
         .clone();
-    [current.clone(), crate::shortcut::skip_variant(&current)]
+    hotkey_uses(&current, key)
+}
+
+/// Whether `key` is the hotkey `cfg` or its paste-as-is variant.
+fn hotkey_uses(cfg: &crate::config::ShortcutConfig, key: Shortcut) -> bool {
+    [cfg.clone(), crate::shortcut::skip_variant(cfg)]
         .iter()
         .filter_map(|c| crate::shortcut::to_shortcut(c).ok())
         .any(|s| s == key)
@@ -287,5 +299,24 @@ mod tests {
         assert_eq!(escape_action(true, true), EscapeAction::Delete);
         assert_eq!(escape_action(false, false), EscapeAction::Nothing);
         assert_eq!(escape_action(false, true), EscapeAction::Nothing);
+    }
+
+    #[test]
+    fn shift_escape_is_left_to_a_hotkey_that_uses_it() {
+        let key = |code: &str, shift: bool| crate::config::ShortcutConfig {
+            meta: false,
+            ctrl: false,
+            alt: false,
+            shift,
+            code: code.to_string(),
+        };
+        // Esc as the hotkey makes ⇧Esc its paste-as-is variant.
+        assert!(hotkey_uses(&key("Escape", false), resume_key()));
+        assert!(hotkey_uses(&key("Escape", true), resume_key()));
+        assert!(!hotkey_uses(
+            &crate::config::ShortcutConfig::default(),
+            resume_key()
+        ));
+        assert!(!hotkey_uses(&key("Space", true), resume_key()));
     }
 }
