@@ -190,7 +190,8 @@ const CALL_AUDIO_COPY: Record<Exclude<CallAudio, "ok">, { lane: string; status: 
   not_captured: {
     lane: "not recorded",
     status: null,
-    detail: "Only your mic is being recorded: this Mac can't capture the call's audio (needs macOS 14.4 or later).",
+    detail:
+      "Only your mic is being recorded: Mouthpiece can't capture the call's audio. That needs macOS 14.4 or later, with System Audio Recording allowed in Privacy & Security.",
   },
 };
 const noSubscribe = () => () => {};
@@ -993,25 +994,40 @@ function WidgetView() {
     }
   }, [meetingRecording]);
 
+  // Suppress the hover flyout while a meeting prompt pill or pause action bar
+  // is on screen so hovering to click Resume/Transcribe/Delete doesn't jump
+  // the window height mid-click.
+  const flyoutOpen = flyoutHovered && !paused && !detectedCall && !endedCall && !savedMeeting;
+  flyoutOpenRef.current = flyoutOpen;
+  // Pill, Notch and Minimal can't fit an error ("No speech dete…", or just a
+  // red ring), so while one shows they grow into the Compact layout too.
+  const smallErrorShowing = isSmallStyle(mode) && flashVisible && isError && message !== null;
+  // Same while a dictation is paused, for Resume / Transcribe / Delete and
+  // their keys.
+  const smallPausedShowing = isSmallStyle(mode) && paused && phase === "recording";
+  const smallShowsCompact = flyoutOpen || smallErrorShowing || smallPausedShowing;
+
   // Minimal mode has no room for a multi-bar meter, so the record dot
   // itself pulses with the latest input level: the same "audio is coming
   // through" signal, scaled to fit a 46x46 icon. Set on the element, not
-  // through state, so it doesn't re-render the widget per level.
+  // through state, so it doesn't re-render the widget per level. The ref is
+  // read on every level, not once: growing into the Compact layout (hover,
+  // pause) and back mounts a new dot.
   const pulseDotRef = useRef<HTMLSpanElement | null>(null);
+  const minimalLayout = mode === "minimal" && !smallShowsCompact;
   useEffect(() => {
-    const dot = pulseDotRef.current;
-    if (!dot) return;
-    dot.style.transform = "";
-    if (mode !== "minimal" || phase !== "recording") return;
+    if (!minimalLayout || phase !== "recording") return;
     const unsubscribe = levelStore.subscribe(() => {
       const levels = levelStore.get().levels;
-      dot.style.transform = `scale(${1 + (levels[levels.length - 1] ?? 0) * 0.6})`;
+      if (pulseDotRef.current) {
+        pulseDotRef.current.style.transform = `scale(${1 + (levels[levels.length - 1] ?? 0) * 0.6})`;
+      }
     });
     return () => {
       unsubscribe();
-      dot.style.transform = "";
+      if (pulseDotRef.current) pulseDotRef.current.style.transform = "";
     };
-  }, [mode, phase, levelStore]);
+  }, [minimalLayout, phase, levelStore]);
 
   const inFlightTranscriptionsRef = useRef(0);
 
@@ -1299,19 +1315,6 @@ function WidgetView() {
     );
   }, [modeLoaded, mode, notchActive, notchSizeNonce]);
 
-  // Suppress the hover flyout while a meeting prompt pill or pause action bar
-  // is on screen so hovering to click Resume/Transcribe/Delete doesn't jump
-  // the window height mid-click.
-  const flyoutOpen = flyoutHovered && !paused && !detectedCall && !endedCall && !savedMeeting;
-  flyoutOpenRef.current = flyoutOpen;
-  // Pill, Notch and Minimal can't fit an error ("No speech dete…", or just a
-  // red ring), so while one shows they grow into the Compact layout too.
-  const smallErrorShowing = isSmallStyle(mode) && flashVisible && isError && message !== null;
-  // Same while a dictation is paused, for Resume / Transcribe / Delete and
-  // their keys.
-  const smallPausedShowing = isSmallStyle(mode) && paused && phase === "recording";
-  const smallShowsCompact = flyoutOpen || smallErrorShowing || smallPausedShowing;
-
   useEffect(() => {
     if (!modeLoaded) return;
     if (mode === "caption" || mode === "detailed") {
@@ -1459,11 +1462,17 @@ function WidgetView() {
     });
   }
 
+  // Only the latest pick clears `pendingMic`: an earlier, slower one
+  // finishing mustn't drop the highlight from the mic picked after it.
+  const micPickSeq = useRef(0);
   function pickMic(name: string | null) {
+    const seq = ++micPickSeq.current;
     setPendingMic(name);
     invoke("set_input_device", { name })
       .catch(actionFailed("switch microphone"))
-      .finally(() => setPendingMic(undefined));
+      .finally(() => {
+        if (micPickSeq.current === seq) setPendingMic(undefined);
+      });
   }
 
   function pickOverride(next: string) {

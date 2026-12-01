@@ -217,6 +217,52 @@ test.describe("widget", () => {
     });
   });
 
+  // Regression: the first, slower pick finishing cleared the pending
+  // highlight, so it jumped back to the first mic while the second switched.
+  test("two quick mic picks keep the second one highlighted", async ({ page, consoleErrors: _ }) => {
+    await open(page, "widget", {
+      devices: ["iPhone Microphone", "Yeti Stereo Microphone", "AIRHUG 28"],
+      deviceStatus: { kind: "preferred", using: "iPhone Microphone" },
+      micSwitchMs: 800,
+    });
+    await emit(page, "recording-started");
+    await page.locator("main").hover();
+    const yeti = page.getByRole("button", { name: "Yeti Stereo Microphone" });
+    const airhug = page.getByRole("button", { name: "AIRHUG 28" });
+    await yeti.click();
+    await page.waitForTimeout(300);
+    await airhug.click();
+    await expect(airhug).toHaveClass(/\bsel\b/);
+    // From here on, Yeti's row must never light up again, even when its
+    // (earlier, slower) switch reports in before AIRHUG's.
+    await yeti.evaluate((el) => {
+      const w = window as unknown as { yetiLit: boolean };
+      w.yetiLit = false;
+      new MutationObserver(() => {
+        if (/\bsel\b/.test(el.className)) w.yetiLit = true;
+      }).observe(el, { attributes: true, attributeFilter: ["class"] });
+    });
+    await expect
+      .poll(() => page.evaluate(() => window.__dw!.state.deviceStatus))
+      .toEqual({ kind: "preferred", using: "AIRHUG 28" });
+    await expect(airhug).toHaveClass(/\bsel\b/);
+    expect(await page.evaluate(() => (window as unknown as { yetiLit: boolean }).yetiLit)).toBe(false);
+  });
+
+  // Regression: Minimal's dot stopped pulsing after the hover menu had been
+  // open, because the dot it animated was the one from before the menu.
+  test("Minimal's record dot keeps pulsing after the hover menu closes", async ({ page, consoleErrors: _ }) => {
+    await open(page, "widget", { widgetMode: "minimal" });
+    await emit(page, "recording-started");
+    await page.locator("main").hover();
+    await expect(page.getByTestId("widget-flyout")).toBeVisible();
+    await page.mouse.move(2000, 2000);
+    await expect(page.getByTestId("widget-flyout")).toBeHidden();
+    const dot = page.getByRole("button", { name: "Stop recording" }).locator("span").first();
+    await emit(page, "audio-level", 0.8);
+    await expect.poll(() => dot.evaluate((el) => (el as HTMLElement).style.transform)).toMatch(/scale\(1\.4/);
+  });
+
   test("a mic that fails to switch goes back to the real one and says so", async ({ page, consoleErrors }) => {
     await open(page, "widget", {
       devices: ["iPhone Microphone", "Yeti Stereo Microphone"],

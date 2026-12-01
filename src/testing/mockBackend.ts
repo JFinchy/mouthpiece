@@ -205,10 +205,13 @@ export function installMockBackend() {
     start_mic_check: () => null,
     stop_mic_check: () => null,
     set_input_device: (args) => {
-      state.selectedDevice = (args.name as string | null) ?? null;
+      const picked = (args.name as string | null) ?? null;
+      state.selectedDevice = picked;
+      // Reports the mic this call switched to, not whatever was picked
+      // since: two quick picks report in turn, as the real backend does.
       const switched = () => {
-        state.deviceStatus = state.selectedDevice
-          ? { kind: "preferred", using: state.selectedDevice }
+        state.deviceStatus = picked
+          ? { kind: "preferred", using: picked }
           : { kind: "system_default", using: state.devices[0] };
         void emit("audio-device-status", state.deviceStatus);
         return null;
