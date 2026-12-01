@@ -1290,8 +1290,7 @@ static MIC_CHECK_EMIT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Starts live Mic Check level + 3-band streaming for Settings without
 /// recording anything. Emits `"audio-level"` and `"audio-bands"` at 20Hz to
-/// the Settings window only while capture is idle so it never animates the
-/// idle floating widget or fights an active dictation/meeting.
+/// the Settings window only (never the widget), and not while dictating.
 #[tauri::command]
 pub fn start_mic_check(app: AppHandle) {
     use std::sync::atomic::Ordering;
@@ -1322,7 +1321,13 @@ pub fn start_mic_check(app: AppHandle) {
                     state.audio.set_mic_check(false);
                     break;
                 }
-                if matches!(state.capture.state(), crate::capture::CaptureState::Idle) {
+                // Not while dictating, whose own meter loop emits these
+                // (two loops at once flicker). During a meeting this is the
+                // mic on its own; the meeting's mix goes to the widget only.
+                if !matches!(
+                    state.capture.state(),
+                    crate::capture::CaptureState::Dictating { .. }
+                ) {
                     let level = state.audio.current_level();
                     let bands = state.audio.current_bands();
                     let _ = meter_app.emit_to(

@@ -143,6 +143,44 @@ test.describe("meeting in the widget", () => {
     await expect(page.getByText("Ready")).toBeVisible();
   });
 
+  test("a meeting shows the call and you on separate lanes", async ({ page, consoleErrors: _ }) => {
+    await open(page, "widget");
+    await emit(page, "meeting-changed", { recording: { id: "m1", started_ms: Date.now() }, processing: null, queued: [] });
+    await emit(page, "recording-started", "meeting");
+    await expect(page.getByTestId("lane-them")).toContainText("Them");
+    await expect(page.getByTestId("lane-you")).toContainText("You");
+  });
+
+  // The failure worth catching: a meeting that records only you.
+  test("says when the call can't be heard, and clears once it can", async ({ page, consoleErrors: _ }) => {
+    await open(page, "widget", { widgetMode: "detailed" });
+    await emit(page, "meeting-changed", { recording: { id: "m1", started_ms: Date.now() }, processing: null, queued: [] });
+    await emit(page, "recording-started", "meeting");
+    await expect(page.getByText("Recording a meeting: you and the call.")).toBeVisible();
+
+    await emit(page, "meeting-call-audio", "not_heard_yet");
+    await expect(page.getByTestId("recording-elapsed")).toHaveText("No call audio yet");
+    await expect(page.getByTestId("call-audio-detail")).toContainText("Not hearing the call yet");
+
+    await emit(page, "meeting-call-audio", "ok");
+    await expect(page.getByTestId("recording-elapsed")).toContainText("Meeting 0:0");
+    await expect(page.getByTestId("call-audio-detail")).toHaveCount(0);
+
+    await emit(page, "meeting-call-audio", "went_quiet");
+    await expect(page.getByTestId("recording-elapsed")).toHaveText("Call quiet for 2 min");
+    await emit(page, "meeting-changed", { recording: null, processing: null, queued: [] });
+    await expect(page.getByText("No call audio yet")).toHaveCount(0);
+    await expect(page.getByText("Call quiet for 2 min")).toHaveCount(0);
+  });
+
+  test("a meeting without the call's audio says only the mic is recorded", async ({ page, consoleErrors: _ }) => {
+    await open(page, "widget", { widgetMode: "pill" });
+    await emit(page, "meeting-changed", { recording: { id: "m1", started_ms: Date.now() }, processing: null, queued: [] });
+    await emit(page, "recording-started", "meeting");
+    await emit(page, "meeting-call-audio", "not_captured");
+    await expect(page.getByTestId("lane-them")).toContainText("not recorded");
+  });
+
   test("counts down to the 2.5-hour limit in the last 10 minutes", async ({ page, consoleErrors: _ }) => {
     await open(page, "widget");
     const limit = 150 * 60_000;

@@ -172,6 +172,27 @@ function usingMic(status: DeviceStatus | null): string | null {
 // ballistics, peak caps, and dual-channel Meeting split automatically.
 const LEVEL_BARS = 64;
 const SILENT_LEVELS = Array<number>(LEVEL_BARS).fill(0);
+
+type CallAudio = "ok" | "not_heard_yet" | "went_quiet" | "not_captured";
+// What the widget says about the call's side of a meeting: on the "Them"
+// lane, in the status, and in full where there's room.
+const CALL_AUDIO_COPY: Record<Exclude<CallAudio, "ok">, { lane: string; status: string | null; detail: string }> = {
+  not_heard_yet: {
+    lane: "no audio yet",
+    status: "No call audio yet",
+    detail: "Not hearing the call yet. If you're on one, check it's playing on this Mac, not your phone or another device.",
+  },
+  went_quiet: {
+    lane: "quiet",
+    status: "Call quiet for 2 min",
+    detail: "The call has been silent for 2 minutes. If it's still going, check its audio is playing on this Mac.",
+  },
+  not_captured: {
+    lane: "not recorded",
+    status: null,
+    detail: "Only your mic is being recorded: this Mac can't capture the call's audio (needs macOS 14.4 or later).",
+  },
+};
 const noSubscribe = () => () => {};
 const noSnapshot = (): LevelSnapshot | null => null;
 
@@ -216,10 +237,13 @@ function LevelMeter({
   levels: fixedLevels,
   config,
   dualChannel = false,
+  callNote = null,
   className,
 }: {
   /// Live levels; without one, `levels` is drawn as is.
   store?: LevelStore;
+  /// During a meeting, what to say about the call's side ("no audio yet").
+  callNote?: string | null;
   levels?: number[];
   config: WaveformConfig;
   dualChannel?: boolean;
@@ -236,6 +260,30 @@ function LevelMeter({
     : (fixedLevels ?? SILENT_LEVELS);
   const remoteLevels = live && dualChannel ? live.remoteLevels : undefined;
   const bands = live?.bands;
+  if (dualChannel && remoteLevels) {
+    // A meeting: the call ("Them") and you, each on its own labelled lane,
+    // so it's clear which side is coming through.
+    return (
+      <div className={`dw-lanes relative h-full min-w-0 ${className ?? ""}`} data-testid="meeting-lanes">
+        {(
+          [
+            ["Them", remoteLevels, callNote, "lane-them"],
+            ["You", levels, null, "lane-you"],
+          ] as const
+        ).map(([label, laneLevels, note, testId]) => (
+          <div className="dw-lane" key={label} data-testid={testId}>
+            <span className={`dw-lane-label ${note !== null ? "has-note" : ""}`}>
+              {label}
+              {note && <span className="dw-lane-note"> · {note}</span>}
+            </span>
+            <div className="relative h-full min-w-0 flex-1">
+              <WaveformMeter levels={laneLevels} config={config} compact testId={testId === "lane-you" ? "level-meter" : "level-meter-them"} />
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className={`relative h-full min-w-0 ${className ?? ""}`}>
       <WaveformMeter
@@ -728,6 +776,8 @@ function WidgetView() {
   // a stale "last thing you said was loud" reading doesn't linger once
   // idle/transcribing.
   const [levelStore] = useState(createLevelStore);
+  // The call's side of a meeting (meeting.rs `CallAudio`).
+  const [callAudio, setCallAudio] = useState<CallAudio>("ok");
   const setLevels = (next: number[]) => levelStore.update(() => ({ levels: next }));
   const setRemoteLevels = (next: number[]) => levelStore.update(() => ({ remoteLevels: next }));
   const setDualMicLevels = (next: number[] | null) => levelStore.update(() => ({ dualMicLevels: next }));
@@ -939,6 +989,7 @@ function WidgetView() {
     if (!meetingRecording) {
       setRemoteLevels(SILENT_LEVELS);
       setDualMicLevels(null);
+      setCallAudio("ok");
     }
   }, [meetingRecording]);
 
@@ -1079,6 +1130,7 @@ function WidgetView() {
         dualMicLevels: [...(prev.dualMicLevels ?? SILENT_LEVELS).slice(1), e.payload.mic],
       }));
     });
+    const unlistenCallAudio = listen<CallAudio>("meeting-call-audio", (e) => setCallAudio(e.payload));
     const unlistenRecordingError = listen<string>("recording-error", (event) => {
       dictatingRef.current = false;
       setDictating(false);
@@ -1210,6 +1262,7 @@ function WidgetView() {
       unlistenBands.then((f) => f());
       unlistenDualLevel.then((f) => f());
       unlistenRecordingError.then((f) => f());
+      unlistenCallAudio.then((f) => f());
       unlistenTranscriptReady.then((f) => f());
       unlistenNeedsAccess.then((f) => f());
       unlistenAccessGranted.then((f) => f());
@@ -1460,11 +1513,23 @@ function WidgetView() {
   const meetingRemainingMs =
     meetingRecording?.limit_ms != null && !dictating ? meetingRecording.limit_ms - elapsedMs : null;
   const meetingEndingSoon = meetingRemainingMs !== null && meetingRemainingMs <= MEETING_WARNING_MS;
+  const callCopy = meetingRecording && callAudio !== "ok" ? CALL_AUDIO_COPY[callAudio] : null;
+  // On the "Them" lane: the words only where no status says it already
+  // (Pill and Notch, or "not recorded"); elsewhere the label turns amber.
+  const callNote = callCopy
+    ? (mode === "pill" || mode === "notch") && !smallShowsCompact
+      ? callCopy.lane
+      : callCopy.status
+        ? ""
+        : callCopy.lane
+    : null;
+  // "No call audio yet" / "Call quiet for 2 min": worth a warning colour.
+  const callWarning = meetingRecording && !dictating && !meetingEndingSoon ? (callCopy?.status ?? null) : null;
   const elapsedText =
     meetingRecording && !dictating
       ? meetingEndingSoon
         ? `Ends in ${formatElapsed(Math.max(0, meetingRemainingMs!))}`
-        : `Meeting ${formatElapsed(elapsedMs)}`
+        : (callWarning ?? `Meeting ${formatElapsed(elapsedMs)}`)
       : micNote
         ? "Mic switched"
         : formatElapsed(elapsedMs);
@@ -2014,7 +2079,11 @@ function WidgetView() {
               ? setupLabel
               : idleLabel;
   const statusTone =
-    flashing && isError ? "text-error" : micSilent || (showSetup && !flashing) ? "text-warning" : "";
+    flashing && isError
+      ? "text-error"
+      : micSilent || callWarning || (showSetup && !flashing)
+        ? "text-warning"
+        : "";
   const fullStatus =
     micSilent ??
     (flashing ? message : null) ??
@@ -2214,6 +2283,7 @@ function WidgetView() {
                   store={levelStore}
                   config={waveformConfig}
                   dualChannel={dualActive}
+                callNote={callNote}
                   className={`flex-1 group-hover:hidden ${phase === "idle" ? "opacity-40 grayscale" : ""}`}
                 />
               )}
@@ -2284,6 +2354,7 @@ function WidgetView() {
                         store={levelStore}
                         config={waveformConfig}
                         dualChannel={dualActive}
+                callNote={callNote}
                         className="flex-1"
                       />
                     ))
@@ -2330,7 +2401,13 @@ function WidgetView() {
         ) : liveText ? (
           <span data-testid="live-transcript">{renderRichCaption(liveTail(liveText))}</span>
         ) : meetingRecording && !dictating ? (
-          <span className="opacity-60">Recording a meeting. Stop it here or from the menu bar.</span>
+          callCopy ? (
+            <span className={callWarning ? "text-warning" : "opacity-70"} data-testid="call-audio-detail">
+              {callCopy.detail}
+            </span>
+          ) : (
+            <span className="opacity-60">Recording a meeting: you and the call. Stop it here or from the menu bar.</span>
+          )
         ) : (
           <span className="opacity-40">Listening…</span>
         )
@@ -2370,6 +2447,7 @@ function WidgetView() {
                     store={levelStore}
                     config={waveformConfig}
                     dualChannel={dualActive}
+                callNote={callNote}
                     className="flex-1"
                   />
                 )}
@@ -2477,11 +2555,12 @@ function WidgetView() {
                   store={levelStore}
                   config={waveformConfig}
                   dualChannel={dualActive}
+                callNote={callNote}
                   className="flex-1"
                 />
               )}
               <span
-                className={`shrink-0 font-mono text-[11px] tabular-nums ${meetingEndingSoon ? "font-medium text-warning" : "opacity-60"}`}
+                className={`shrink-0 tabular-nums ${callWarning ? "text-[11px] font-medium text-warning" : "font-mono text-[11px]"} ${meetingEndingSoon ? "font-medium text-warning" : callWarning ? "" : "opacity-60"}`}
                 data-testid="recording-elapsed"
               >
                 {elapsedText}
@@ -2560,6 +2639,15 @@ function WidgetView() {
           >
             {micSilent ??
               (isError && message ? <ErrorNote text={message} lines={flyoutOpen ? 1 : 5} /> : message) ??
+              (meetingRecording && !dictating && phase === "recording" ? (
+                callCopy ? (
+                  <span className={callWarning ? "text-warning" : "opacity-80"} data-testid="call-audio-detail">
+                    {callCopy.detail}
+                  </span>
+                ) : (
+                  "Recording a meeting: you and the call. Stop it here or from the menu bar."
+                )
+              ) : null) ??
               (setupProblem ? `${setupProblem.title}. ${setupProblem.detail}` : null) ??
               warning?.full ??
               `Ready to dictate${micName ? ` with ${micName}` : ""}. Press ${hotkey ?? "the hotkey"} or click the button to start.`}
@@ -2600,11 +2688,12 @@ function WidgetView() {
                 store={levelStore}
                 config={waveformConfig}
                 dualChannel={dualActive}
+                callNote={callNote}
                 className="flex-1"
               />
             )}
             <span
-              className={`shrink-0 font-mono text-[11px] tabular-nums ${meetingEndingSoon ? "font-medium text-warning" : "opacity-60"}`}
+              className={`shrink-0 tabular-nums ${callWarning ? "text-[11px] font-medium text-warning" : "font-mono text-[11px]"} ${meetingEndingSoon ? "font-medium text-warning" : callWarning ? "" : "opacity-60"}`}
               data-testid="recording-elapsed"
             >
               {elapsedText}

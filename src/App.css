@@ -1589,3 +1589,37 @@ body:has(.dw-widget) {
 .dw-toast .dw-error-icon {
   margin-top: 2px;
 }
+
+/* A meeting's two lanes in the widget: the call ("Them") and you. */
+.dw-lanes {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.dw-lane {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 50%;
+  min-height: 0;
+}
+.dw-lane-label {
+  flex: none;
+  min-width: 30px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+.dw-lane-label.has-note {
+  opacity: 0.9;
+  color: var(--color-warning);
+}
+.dw-lane-note {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}

@@ -488,6 +488,69 @@ pub fn is_recording(app: &AppHandle) -> bool {
 
 /// Current RMS level of the system audio tap while a meeting is recording,
 /// or 0.0 if no system tap is active.
+/// What the widget's "Them" lane says about the call's side of a meeting.
+/// The failure worth catching is a meeting that records only you: the call
+/// plays somewhere Mouthpiece can't hear, or system audio isn't captured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CallAudio {
+    Ok,
+    /// Nothing from the call since the meeting started.
+    NotHeardYet,
+    /// The call was heard, then nothing for a long while.
+    WentQuiet,
+    /// System audio isn't being captured at all (macOS before 14.4, or
+    /// access denied): only the mic is recorded.
+    NotCaptured,
+}
+
+/// Meter height (0-1) above which the call counts as heard (about -50 dB).
+const CALL_HEARD_LEVEL: f32 = 0.18;
+const NOT_HEARD_YET_AFTER: Duration = Duration::from_secs(30);
+const WENT_QUIET_AFTER: Duration = Duration::from_secs(120);
+
+/// Tracks the call's side of a meeting from its meter level.
+struct CallAudioWatch {
+    started: Instant,
+    last_heard: Option<Instant>,
+    state: CallAudio,
+}
+
+impl CallAudioWatch {
+    fn new(now: Instant, captured: bool) -> Self {
+        Self {
+            started: now,
+            last_heard: None,
+            state: if captured {
+                CallAudio::Ok
+            } else {
+                CallAudio::NotCaptured
+            },
+        }
+    }
+
+    /// The new state, when it changes.
+    fn update(&mut self, now: Instant, system_meter: f32) -> Option<CallAudio> {
+        if self.state == CallAudio::NotCaptured {
+            return None;
+        }
+        if system_meter >= CALL_HEARD_LEVEL {
+            self.last_heard = Some(now);
+        }
+        let next = match self.last_heard {
+            None if now.duration_since(self.started) >= NOT_HEARD_YET_AFTER => {
+                CallAudio::NotHeardYet
+            }
+            Some(heard) if now.duration_since(heard) >= WENT_QUIET_AFTER => CallAudio::WentQuiet,
+            _ => CallAudio::Ok,
+        };
+        (next != self.state).then(|| {
+            self.state = next;
+            next
+        })
+    }
+}
+
 pub fn current_system_audio_level(app: &AppHandle) -> f32 {
     app.try_state::<MeetingState>()
         .and_then(|s| {
@@ -589,10 +652,15 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     }
 
     let level_app = app.clone();
+    let captured = lock(&app.state::<MeetingState>().recording)
+        .as_ref()
+        .is_some_and(|r| r.system_tap.is_some());
     std::thread::spawn(move || {
         let state = level_app.state::<RecordingState>();
         let started = Instant::now();
         let mut warned = false;
+        let mut call_audio = CallAudioWatch::new(started, captured);
+        let _ = level_app.emit_to("widget", "meeting-call-audio", call_audio.state);
         while state.capture.is_session_active(session) {
             // Push-to-talk during the meeting runs its own meter loop; two
             // loops emitting "audio-level" at once make the meter flicker.
@@ -601,23 +669,29 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
                 crate::capture::CaptureState::Dictating { .. }
             );
             if !dictating {
+                // To the widget only: Settings' Test mic shows the mic on
+                // its own, not this mix. No frequency bands here: they'd be
+                // the mic's alone, drawn over both sides.
                 let mic_level = state.audio.current_level();
                 let sys_level = current_system_audio_level(&level_app);
-                let _ = level_app.emit(
+                let _ = level_app.emit_to(
+                    "widget",
                     "audio-level",
                     crate::audio::meter_level(mic_level.max(sys_level)),
                 );
-                let _ = level_app.emit(
+                let _ = level_app.emit_to(
+                    "widget",
                     "audio-dual-level",
                     DualAudioLevel {
                         mic: crate::audio::meter_level(mic_level),
                         system: crate::audio::meter_level(sys_level),
                     },
                 );
-                let _ = level_app.emit(
-                    "audio-bands",
-                    crate::recording::AudioBands::from_array(state.audio.current_bands()),
-                );
+            }
+            let system_meter = crate::audio::meter_level(current_system_audio_level(&level_app));
+            if let Some(changed) = call_audio.update(Instant::now(), system_meter) {
+                crate::applog!("meeting: call audio -> {changed:?}");
+                let _ = level_app.emit_to("widget", "meeting-call-audio", changed);
             }
             if !warned && started.elapsed() >= MAX_DURATION - LIMIT_WARNING {
                 warned = true;
@@ -4059,5 +4133,35 @@ mod tests {
         );
         assert_eq!(parsed_freeform.turns.len(), 1);
         assert_eq!(parsed_freeform.turns[0].text, "**Note** · check status.");
+    }
+
+    #[test]
+    fn the_call_side_warns_when_it_is_never_heard_or_goes_quiet() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut watch = CallAudioWatch::new(t0, true);
+        assert_eq!(
+            watch.update(at(10), 0.0),
+            None,
+            "a quiet start is fine at first"
+        );
+        assert_eq!(watch.update(at(30), 0.0), Some(CallAudio::NotHeardYet));
+        assert_eq!(watch.update(at(31), 0.0), None, "said once, not every tick");
+        assert_eq!(watch.update(at(32), 0.5), Some(CallAudio::Ok));
+        assert_eq!(
+            watch.update(at(140), 0.05),
+            None,
+            "a pause under two minutes is a pause"
+        );
+        assert_eq!(watch.update(at(152), 0.0), Some(CallAudio::WentQuiet));
+        assert_eq!(watch.update(at(153), 0.3), Some(CallAudio::Ok));
+    }
+
+    #[test]
+    fn a_meeting_without_system_audio_says_so_once() {
+        let t0 = Instant::now();
+        let mut watch = CallAudioWatch::new(t0, false);
+        assert_eq!(watch.state, CallAudio::NotCaptured);
+        assert_eq!(watch.update(t0 + Duration::from_secs(60), 0.0), None);
     }
 }
