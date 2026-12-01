@@ -1,4 +1,4 @@
-# Picking a mic, hover menus in every style, error look
+# Picking a mic, hover menus in every style, error look, paused keys, Spaces
 
 Branch: `fix-mic-picker` (worktree `~/orca/projects/dev-whisper-release-062`)
 Files changed: see `git log df6d841..fix-mic-picker`
@@ -33,6 +33,14 @@ the browser tests can't see.
    only reaches the top when you're loud.
 7. Switch Voice Isolation in Settings > Voice: the widget's hover menu shows
    the same setting, and the other way round.
+
+8. Paused keys: start a dictation, press Esc (paused). Each button shows
+   its key. Press ⇧Esc: recording resumes. Esc again pauses; Esc once more
+   deletes. While not paused, ⇧Esc still works normally in other apps
+   (e.g. it's not swallowed in your editor).
+9. Spaces: with two desktops, switch between them (Ctrl-←/→): the widget
+   is on both. Put an app full-screen: the widget shows over it. Mission
+   Control doesn't move it.
 
 ## Pass criteria
 
