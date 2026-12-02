@@ -3,7 +3,7 @@
 # stable local identity before launching it. Ad-hoc signatures change on
 # every build, so macOS treated each rebuild as a new app and revoked its
 # Accessibility/Input Monitoring grants. A fixed identity + identifier
-# keeps those grants across rebuilds. One-time setup is in README.md
+# keeps those grants across rebuilds. One-time setup is in docs/development.md
 # ("Stable dev signing").
 IDENTITY="Dev Whisper Local Signing"
 bin="$1"

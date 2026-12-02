@@ -9,8 +9,8 @@ build phases.
 - **iPhone Microphone (Continuity) unreliable** — intermittently captures
   zero audio frames even though the stream opens/plays/stops cleanly.
   Retry+fallback logic mitigates the "stale device handle" failure mode,
-  not the "opens but delivers no data" one. See the README's Known
-  Limitations section for the full diagnosis. Low priority — works fine
+  not the "opens but delivers no data" one. See `docs/install.md`'s Known
+  limitations section for the full diagnosis. Low priority — works fine
   with a normal mic, and iPhone-as-mic is a nice-to-have.
 - **Dev rebuild breaks Accessibility permission** — each `cargo`/`tauri
   build` produces a differently-signed binary, so macOS treats it as a new

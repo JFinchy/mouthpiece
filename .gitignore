@@ -33,3 +33,14 @@ dist-e2e
 .env
 .env.*
 !.env.example
+
+# Signing keys and certificates (the updater key never belongs in the repo)
+*.key
+*.pem
+*.p12
+*.cer
+
+# Stray recordings and local captures
+*.wav
+*.m4a
+*.mov
