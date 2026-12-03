@@ -68,6 +68,7 @@ pub struct WhisperEngine {
     /// Names from the project being dictated into (see `project.rs`),
     /// ranked best first; empty when there is none.
     project_terms: Mutex<Vec<String>>,
+    pack_terms: Mutex<Vec<String>>,
     contexts: Mutex<HashMap<String, LoadedModel>>,
     /// Learned speed per model: milliseconds of compute per second of
     /// audio, on this Mac. Drives the transcription progress estimate.
@@ -81,6 +82,27 @@ const DEFAULT_SPEED_MS_PER_AUDIO_S: f32 = 100.0;
 /// Fixed per-call cost (state setup, Metal dispatch) on top of the
 /// per-second cost.
 const TRANSCRIBE_OVERHEAD_MS: f32 = 150.0;
+
+/// whisper.cpp returns no text at all for input under a second, and is
+/// unreliable just above that: a short dictation, or the last words after a
+/// pause, which live transcription sends on their own ("thanks", "send it",
+/// "okay" vanished). A second of silence after the clip brings them back,
+/// and short noise still comes back empty (`e2e_audio::short_noise_stays_silent`). (Silence before it too made
+/// longer dictations worse.) Longer clips don't need it, and padding a ~28 s
+/// chunk would push it past Whisper's 30 s window.
+const SHORT_CLIP: usize = 10 * WHISPER_SAMPLE_RATE as usize;
+const SHORT_CLIP_PAD: usize = WHISPER_SAMPLE_RATE as usize;
+
+/// `samples` with silence after it if it's a short clip, else unchanged.
+fn pad_short_clip(samples: &[f32]) -> std::borrow::Cow<'_, [f32]> {
+    if samples.len() >= SHORT_CLIP {
+        return std::borrow::Cow::Borrowed(samples);
+    }
+    let mut padded = Vec::with_capacity(samples.len() + SHORT_CLIP_PAD);
+    padded.extend_from_slice(samples);
+    padded.resize(samples.len() + SHORT_CLIP_PAD, 0.0);
+    std::borrow::Cow::Owned(padded)
+}
 
 /// Whisper's own progress (0-100) for the transcription in flight. Global
 /// because the callback can't capture state without leaking it in
@@ -113,6 +135,7 @@ impl WhisperEngine {
             model_paths: Mutex::new(model_paths),
             vocabulary: Mutex::new(default_vocabulary()),
             project_terms: Mutex::new(Vec::new()),
+            pack_terms: Mutex::new(Vec::new()),
             contexts: Mutex::new(HashMap::new()),
             speed_ms_per_audio_s: Mutex::new(HashMap::new()),
         }
@@ -128,6 +151,12 @@ impl WhisperEngine {
 
     pub fn set_project_terms(&self, terms: Vec<String>) {
         *self.project_terms.lock().unwrap() = terms;
+    }
+
+    /// Built-in terms (the AI pack, `ai_terms::PROMPT_TERMS`) that fill
+    /// the prompt after the user's vocabulary, before project names.
+    pub fn set_pack_terms(&self, terms: Vec<String>) {
+        *self.pack_terms.lock().unwrap() = terms;
     }
 
     /// Switches the global default model (used whenever a recording has no
@@ -289,6 +318,7 @@ impl WhisperEngine {
         // prompt, so continuity wins over the lowest-ranked names.
         let terms = crate::names::whisper_prompt(
             &self.project_terms.lock().unwrap(),
+            &self.pack_terms.lock().unwrap(),
             &self.vocabulary.lock().unwrap(),
         );
         let vocab_prompt = build_prompt(std::slice::from_ref(&terms), context);
@@ -346,7 +376,14 @@ impl WhisperEngine {
                     std::thread::sleep(std::time::Duration::from_millis(60));
                 }
             });
-            let result = state.full(params, samples);
+            // Drafts stay unpadded: they're redone anyway, and the quick
+            // pass's speed depends on the clip's length.
+            let audio = if quick {
+                std::borrow::Cow::Borrowed(samples)
+            } else {
+                pad_short_clip(samples)
+            };
+            let result = state.full(params, &audio);
             done.store(true, std::sync::atomic::Ordering::Relaxed);
             result
         });
@@ -566,6 +603,21 @@ mod tests {
         );
         assert_eq!(build_prompt(&[], "Hello there."), "Hello there.");
         assert_eq!(build_prompt(&[], ""), "");
+    }
+
+    #[test]
+    fn short_clips_get_a_second_of_silence_after_them() {
+        let clip = vec![0.5f32; 16_000];
+        let padded = pad_short_clip(&clip);
+        assert_eq!(padded.len(), 32_000);
+        assert!(padded[..16_000].iter().all(|&s| s == 0.5));
+        assert!(padded[16_000..].iter().all(|&s| s == 0.0));
+
+        let long = vec![0.5f32; SHORT_CLIP];
+        assert!(matches!(
+            pad_short_clip(&long),
+            std::borrow::Cow::Borrowed(_)
+        ));
     }
 
     #[test]

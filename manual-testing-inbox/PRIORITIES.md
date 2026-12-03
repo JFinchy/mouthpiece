@@ -6,6 +6,7 @@ place with a one-line note.
 
 ## Critical
 
+- [ ] Last words no longer dropped; Transcribing bar full width when the LLM is off - see `last-words-and-progress-bar.md`
 - [ ] Picking a mic (checklist, widget mid-recording, iPhone), hover menu in every style, error look, paused keys, Spaces - see `mic-picking-and-hover-menus.md`
 - [ ] Rename to Mouthpiece: an updated Dev Whisper keeps its data, hook and login item - see `rename-to-mouthpiece.md`
 - [ ] Microphone permission in the built app (prompt, denied, MDM-blocked states) - see `mic-permission.md`
@@ -22,6 +23,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] AI and Git terms spelled right - see `ai-names.md`
 - [ ] Meeting meters: Them / You lanes, warning when the call can't be heard - see `meeting-call-audio.md`
 - [ ] Studio redesign: waveform studio, widget polish, mic check (mic must turn off) - see `studio-redesign.md`
 - [ ] Several agents at once: address by name, agent menu, Orca/iTerm/Terminal delivery - see `agent-fleet-addressing.md`

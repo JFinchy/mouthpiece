@@ -43,6 +43,25 @@ const EXTENSIONS: &[&str] = &[
     "vim",
 ];
 
+/// Project names that are shaped like files but are talked about as
+/// projects ("run it with llama.cpp", "a Next.js app"). Compared without
+/// case.
+const NOT_FILES: &[&str] = &[
+    "llama.cpp",
+    "whisper.cpp",
+    "stable-diffusion.cpp",
+    "node.js",
+    "next.js",
+    "nuxt.js",
+    "vue.js",
+    "three.js",
+    "d3.js",
+    "express.js",
+    "nest.js",
+    "chart.js",
+    "socket.io",
+];
+
 /// If `token` is shaped like a bare filename with a recognized extension,
 /// returns the filename text with any trailing sentence-ending period
 /// (added by Whisper, not spoken) stripped off. `None` if it doesn't
@@ -75,6 +94,12 @@ fn looks_like_file(token: &str) -> Option<&str> {
         return None;
     }
     if !EXTENSIONS.contains(&ext.to_lowercase().as_str()) {
+        return None;
+    }
+    if NOT_FILES
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(candidate))
+    {
         return None;
     }
 
@@ -128,6 +153,14 @@ pub fn tag_file_references(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn project_names_that_look_like_files_are_left_alone() {
+        assert_eq!(
+            super::tag_file_references("run it with llama.cpp in a Next.js app, see main.cpp."),
+            "run it with llama.cpp in a Next.js app, see @main.cpp."
+        );
+    }
+
     use super::*;
 
     #[test]

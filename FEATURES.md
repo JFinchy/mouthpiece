@@ -38,6 +38,18 @@ built yet.
 - **Developer vocabulary seeding** — an editable list of dev-jargon terms
   (`kubectl`, `camelCase`, framework names, etc.) fed into Whisper's
   `initial_prompt` to bias recognition toward developer speech.
+- **AI names spelled right** — models, companies and tools come out the
+  way their makers write them: "cloud opus 5.5" → Claude Opus 5.5, "GPT
+  6.2 soul" → GPT-6.2 Sol, "Gemini4Argon" → Gemini 4 Argon, "olama" →
+  Ollama, "hugging phase" → Hugging Face (`ai_terms.rs`). A few names
+  Whisper can't otherwise get go into its prompt after your own
+  vocabulary, never instead of it; the rest are whole-word spelling fixes
+  and version tidying applied before your own replacements. Generic words
+  ("cursor", "sonnet", "llama") are left alone. On by default; Settings →
+  Vocabulary → "Spell AI and Git terms correctly", with the full list
+  under "What's included". Git and GitHub terms too: "against Maine" →
+  main, "leave a knit" → nit, "Cherry Pick" → cherry-pick, "ghprcreate" →
+  gh pr create, LGTM, WIP PR, README, HEAD, worktree, bisect, monorepo.
 - **Names from your project** — when the frontmost app is a terminal or an
   editor (VS Code, Cursor, Zed, JetBrains, Sublime), Mouthpiece finds the
   repo you're in (a terminal's shell working directory, or the editor's

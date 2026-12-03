@@ -138,6 +138,7 @@ function initialState(scenario: Scenario) {
     nextModeOverride: null as string | null,
     vocabulary: ["kubectl", "JSON", "macOS", "Tauri"],
     projectNames: true,
+    aiTerms: true,
     projectStatus: scenario.projectStatus ?? null,
     snippets: [{ trigger: "pr checklist", body: "- [ ] Tests pass locally\n- [ ] Self-reviewed the diff" }],
     modes: [
@@ -327,6 +328,13 @@ export function installMockBackend() {
     set_vocabulary: setter("vocabulary", "terms"),
     get_project_names_enabled: () => state.projectNames,
     set_project_names_enabled: setter("projectNames", "enabled"),
+    get_ai_terms_enabled: () => state.aiTerms,
+    set_ai_terms_enabled: setter("aiTerms", "enabled"),
+    get_ai_terms: () => [
+      { label: "Anthropic", names: ["Anthropic", "Claude", "Claude Code", "Claude Opus 5.5"] },
+      { label: "OpenAI", names: ["OpenAI", "ChatGPT", "Codex", "GPT-6.2 Sol"] },
+      { label: "Google", names: ["Gemini", "Gemini 4 Argon", "Nano Banana"] },
+    ],
     get_project_status: () => structuredClone(state.projectStatus),
     get_snippets: () => state.snippets,
     set_snippets: setter("snippets", "snippets"),

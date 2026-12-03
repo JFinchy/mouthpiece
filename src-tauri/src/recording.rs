@@ -80,8 +80,15 @@ pub fn request_dictation_started(app: &AppHandle, request: Request) -> bool {
     started
 }
 
+/// How long the mic keeps listening after you stop. People release the key
+/// (or press it again) as the last word is still leaving their mouth; its
+/// final syllable used to be cut off. Before the stop sound, which would
+/// otherwise be recorded.
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_millis(200);
+
 fn stop_dictation(app: &AppHandle, state: &RecordingState) {
     let stopped_at = std::time::Instant::now();
+    std::thread::sleep(STOP_GRACE);
     // Esc only means something while recording; give it back now.
     crate::discard::release_escape(app);
     crate::refresh_tray_indicator(app);
@@ -93,6 +100,12 @@ fn stop_dictation(app: &AppHandle, state: &RecordingState) {
     let capture = app.state::<crate::cli_server::CliState>().take_pending();
     match state.audio.stop() {
         Ok(path) => {
+            // Before `recording-stopped`, so the widget's progress bar starts
+            // out the right shape: no LLM half when the mode never uses one.
+            let may_refine = resolve_mode(app, false, reply.as_ref())
+                .settings
+                .may_use_llm();
+            let _ = app.emit("refine-expected", may_refine);
             let _ = app.emit("recording-stopped", path.to_string_lossy().to_string());
             crate::sounds::play(app, crate::sounds::Cue::Stop);
             let app = app.clone();

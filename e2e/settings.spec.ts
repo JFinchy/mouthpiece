@@ -116,6 +116,17 @@ test.describe("settings", () => {
     await expect(page.getByTestId("project-status")).toHaveCount(0);
   });
 
+  test("AI and Git terms can be turned off and list what's included", async ({ page }) => {
+    await open(page, "settings");
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Vocabulary", exact: true }).click();
+    const toggle = page.getByLabel("Spell AI and Git terms correctly");
+    await expect(toggle).toBeChecked();
+    await page.getByTestId("ai-terms-list").getByText("What's included").click();
+    await expect(page.getByTestId("ai-terms-list")).toContainText("Gemini 4 Argon");
+    await toggle.uncheck();
+    await expect.poll(() => calls(page, "set_ai_terms_enabled")).toEqual([{ enabled: false }]);
+  });
+
   test("project names say so when no project has been found yet", async ({ page }) => {
     await open(page, "settings");
     await page.locator(".dw-sidebar").getByRole("button", { name: "Vocabulary", exact: true }).click();

@@ -109,6 +109,65 @@ function RepoFile({ status, onChange }: { status: RepoFileStatus; onChange: () =
   );
 }
 
+type AiTermGroup = { label: string; names: string[] };
+
+// Built-in AI names (see `ai_terms.rs`): spelled the way their makers write
+// them, without taking room from the user's own list.
+function AiTermsToggle() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [groups, setGroups] = useState<AiTermGroup[]>([]);
+
+  useEffect(() => {
+    invoke<boolean>("get_ai_terms_enabled")
+      .then(setEnabled)
+      .catch((err) => notifyError("get_ai_terms_enabled", err));
+    invoke<AiTermGroup[]>("get_ai_terms")
+      .then(setGroups)
+      .catch((err) => notifyError("get_ai_terms", err));
+  }, []);
+
+  function toggle(next: boolean) {
+    setEnabled(next);
+    invoke("set_ai_terms_enabled", { enabled: next }).catch((err) => {
+      setEnabled(!next);
+      notifyError("set_ai_terms_enabled", err);
+    });
+  }
+
+  if (enabled === null) return null;
+  return (
+    <div className="mb-4 border-b border-base-content/10 pb-3">
+      <label className="flex items-center gap-1.5 text-xs">
+        <input
+          type="checkbox"
+          className="checkbox checkbox-xs"
+          checked={enabled}
+          onChange={(e) => toggle(e.target.checked)}
+        />
+        Spell AI and Git terms correctly
+      </label>
+      <p className="mt-1 text-xs opacity-60">
+        Models, companies and tools come out the way their makers write them: "cloud opus 5.5" becomes Claude Opus
+        5.5, "GPT 6.2 soul" becomes GPT-6.2 Sol, "olama" becomes Ollama, "ghprcreate" becomes gh pr create. Your own
+        vocabulary and replacements still win.
+      </p>
+      {groups.length > 0 && (
+        <details className="mt-1 text-xs opacity-60" data-testid="ai-terms-list">
+          <summary className="cursor-pointer">What's included</summary>
+          <dl className="mt-1 space-y-1">
+            {groups.map((g) => (
+              <div key={g.label}>
+                <dt className="font-medium">{g.label}</dt>
+                <dd>{g.names.join(", ")}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )}
+    </div>
+  );
+}
+
 // Names from the repo open in the frontmost terminal or editor. Found and
 // read on this Mac when you start dictating; kept in memory only.
 function ProjectNamesToggle() {
@@ -278,6 +337,7 @@ export function VocabularySection() {
   return (
     <>
       <ProjectNamesToggle />
+      <AiTermsToggle />
       {suggestions.length > 0 && (
         <div className="mb-3 flex flex-col gap-1" data-testid="correction-suggestions">
           {suggestions.map((s) => (

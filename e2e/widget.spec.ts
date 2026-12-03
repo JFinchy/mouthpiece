@@ -344,6 +344,34 @@ test.describe("widget", () => {
     await expect(bar).toHaveCount(0);
   });
 
+  for (const mode of ["compact", "pill"] as const) {
+    test(`${mode}: without the LLM, Transcribing fills the whole bar`, async ({ page, consoleErrors: _ }) => {
+      await open(page, "widget", { widgetMode: mode });
+      const bar = page.getByRole("progressbar", { name: "Transcribing" });
+
+      // A mode that can refine keeps room for the Refining half.
+      await emit(page, "recording-started");
+      await emit(page, "refine-expected", true);
+      await emit(page, "recording-stopped", "/tmp/x.wav");
+      await emit(page, "transcribe-progress", 40);
+      await expect(bar.getByTestId("refine-segment")).toHaveCount(1);
+      await emit(page, "transcript-ready", "Ship it.");
+
+      // LLM off for this mode: just Transcribing, full width.
+      await emit(page, "recording-started");
+      await emit(page, "refine-expected", false);
+      await emit(page, "recording-stopped", "/tmp/x.wav");
+      await emit(page, "transcribe-progress", 40);
+      await expect(bar).toBeVisible();
+      await expect(bar.getByTestId("refine-segment")).toHaveCount(0);
+
+      // A spoken "generate boilerplate" still uses the LLM: the split comes back.
+      await emit(page, "refining-started", "qwen3.5:4b");
+      const refine = page.getByRole("progressbar", { name: "Refining" });
+      await expect(refine.getByTestId("refine-segment")).toHaveCount(1);
+    });
+  }
+
   test("minimal mode fills a ring while transcribing", async ({ page, consoleErrors: _ }) => {
     await open(page, "widget", { widgetMode: "minimal" });
     await emit(page, "recording-started");

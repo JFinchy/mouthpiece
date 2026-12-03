@@ -640,23 +640,39 @@ fn estimate_tokens(term: &str) -> usize {
     term.chars().count().div_ceil(3) + 1
 }
 
-/// The initial prompt: project terms (as many as fit) then the user's
-/// vocabulary, comma separated.
-pub fn whisper_prompt(project_terms: &[String], user_vocabulary: &[String]) -> String {
+/// The initial prompt: project terms, then built-in pack terms (the AI
+/// names, `ai_terms.rs`), then the user's vocabulary, comma separated. The
+/// user's terms always go in; pack terms take what room is left (they're
+/// few), and project terms fill the rest.
+pub fn whisper_prompt(
+    project_terms: &[String],
+    pack_terms: &[String],
+    user_vocabulary: &[String],
+) -> String {
     let user_cost: usize = user_vocabulary.iter().map(|t| estimate_tokens(t)).sum();
     let mut room = PROMPT_TOKEN_BUDGET.saturating_sub(user_cost);
-    let mut chosen: Vec<&str> = Vec::new();
-    for term in project_terms.iter().take(40) {
-        let cost = estimate_tokens(term);
-        if cost > room {
-            break;
+    let mut fill = |terms: &[String], limit: usize| -> Vec<String> {
+        let mut chosen = Vec::new();
+        for term in terms.iter().take(limit) {
+            // Already in the user's list: no need to spend room twice.
+            if user_vocabulary.iter().any(|u| u.eq_ignore_ascii_case(term)) {
+                continue;
+            }
+            let cost = estimate_tokens(term);
+            if cost > room {
+                break;
+            }
+            room -= cost;
+            chosen.push(term.clone());
         }
-        room -= cost;
-        chosen.push(term);
-    }
-    chosen
+        chosen
+    };
+    let pack = fill(pack_terms, usize::MAX);
+    let project = fill(project_terms, 40);
+    project
         .into_iter()
-        .chain(user_vocabulary.iter().map(String::as_str))
+        .chain(pack)
+        .chain(user_vocabulary.iter().cloned())
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -906,15 +922,30 @@ mod tests {
     fn whisper_prompt_keeps_user_terms_and_respects_the_budget() {
         let user = vec!["kubectl".to_string(), "Tauri".to_string()];
         let project: Vec<String> = (0..100).map(|i| format!("project_name_{i:03}")).collect();
-        let prompt = whisper_prompt(&project, &user);
+        let prompt = whisper_prompt(&project, &[], &user);
         assert!(prompt.ends_with("kubectl, Tauri"));
         assert!(prompt.starts_with("project_name_000, project_name_001"));
         let terms = prompt.split(", ").count();
         assert!(terms <= 42, "{terms} terms");
         // A huge user vocabulary crowds the project out, never the reverse.
         let big: Vec<String> = (0..200).map(|i| format!("term{i}")).collect();
-        assert_eq!(whisper_prompt(&project, &big), big.join(", "));
-        assert_eq!(whisper_prompt(&[], &user), "kubectl, Tauri");
+        assert_eq!(whisper_prompt(&project, &[], &big), big.join(", "));
+        assert_eq!(whisper_prompt(&[], &[], &user), "kubectl, Tauri");
+    }
+
+    #[test]
+    fn pack_terms_go_before_the_users_and_after_the_project() {
+        let user = vec!["kubectl".to_string(), "Claude".to_string()];
+        let pack = vec!["Claude".to_string(), "Qwen".to_string()];
+        let project = vec!["paste_text".to_string()];
+        // "Claude" is already the user's, so it isn't repeated.
+        assert_eq!(
+            whisper_prompt(&project, &pack, &user),
+            "paste_text, Qwen, kubectl, Claude"
+        );
+        // A full budget drops pack terms, never the user's.
+        let big: Vec<String> = (0..200).map(|i| format!("term{i}")).collect();
+        assert_eq!(whisper_prompt(&project, &pack, &big), big.join(", "));
     }
 
     #[test]

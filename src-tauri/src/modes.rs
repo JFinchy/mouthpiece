@@ -179,6 +179,15 @@ pub struct ResolvedSettings {
     pub structure_long_prompts: bool,
 }
 
+impl ResolvedSettings {
+    /// Whether this mode can send a dictation through the LLM at all
+    /// (cleanup or structuring). A spoken "generate boilerplate" request
+    /// still uses it either way.
+    pub fn may_use_llm(&self) -> bool {
+        self.llm_refinement != LlmRefinement::Off || self.structure_long_prompts
+    }
+}
+
 fn settings_for(def: &ModeDefinition) -> ResolvedSettings {
     ResolvedSettings {
         mode: def.behavior,
@@ -377,6 +386,19 @@ mod tests {
             resolve_settings(Some("com.tinyspeck.slackmacgap"), &modes).llm_refinement,
             LlmRefinement::Global
         );
+    }
+
+    #[test]
+    fn a_mode_may_use_the_llm_for_cleanup_or_structuring() {
+        let mut m = mode("Plain", Behavior::Plain, vec!["com.example.app"]);
+        let settings =
+            |m: &ModeDefinition| resolve_settings(Some("com.example.app"), std::slice::from_ref(m));
+        assert!(!settings(&m).may_use_llm());
+        m.structure_long_prompts = true;
+        assert!(settings(&m).may_use_llm());
+        m.structure_long_prompts = false;
+        m.llm_refinement = LlmRefinement::Model("qwen3.5:4b".into());
+        assert!(settings(&m).may_use_llm());
     }
 
     #[test]

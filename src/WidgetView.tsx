@@ -424,6 +424,7 @@ const STT_FILL_GRADIENT = "linear-gradient(90deg, var(--dw-accent), color-mix(in
 function StageProgress({
   stage,
   percent,
+  refineExpected = true,
   label: labelOverride,
   title,
   onMouseDown,
@@ -431,6 +432,8 @@ function StageProgress({
 }: {
   stage: Stage;
   percent: number | null;
+  /// False when the mode never uses the LLM: Transcribing fills the bar.
+  refineExpected?: boolean;
   label?: string;
   title?: string;
   onMouseDown: (e: React.MouseEvent) => void;
@@ -438,6 +441,8 @@ function StageProgress({
   onSkip?: () => void;
 }) {
   const isRefine = stage === "refine";
+  // A Refining half only when the LLM can run (or already is).
+  const twoStage = isRefine || refineExpected;
   const label = labelOverride ?? (isRefine ? "Refining" : "Transcribing");
   const heading = percent === null ? `${label}…` : label;
   return (
@@ -469,12 +474,12 @@ function StageProgress({
                 opacity: isRefine ? 0.9 : 1,
               }}
             />
-            <span className={`h-px w-1.5 ${isRefine ? "bg-white/30" : "bg-white/15"}`} />
+            {twoStage && <span className={`h-px w-1.5 ${isRefine ? "bg-white/30" : "bg-white/15"}`} />}
             {isRefine ? (
               <SparkleIcon />
-            ) : (
+            ) : twoStage ? (
               <span className="h-1.5 w-1.5 rounded-full bg-white/20" />
-            )}
+            ) : null}
           </span>
           <span className="truncate font-semibold">{heading}</span>
         </span>
@@ -502,27 +507,39 @@ function StageProgress({
             />
           )}
         </div>
-        <div className="dw-pipeline-seg flex-[2]" aria-hidden="true">
-          {isRefine && (
-            <div
-              className="dw-shimmer h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
-              style={{
-                width: `${percent ?? 100}%`,
-                backgroundColor: STAGE_COLOR.refine,
-                opacity: percent === null ? 0.72 : 1,
-              }}
-            />
-          )}
-        </div>
+        {twoStage && (
+          <div className="dw-pipeline-seg flex-[2]" aria-hidden="true" data-testid="refine-segment">
+            {isRefine && (
+              <div
+                className="dw-shimmer h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
+                style={{
+                  width: `${percent ?? 100}%`,
+                  backgroundColor: STAGE_COLOR.refine,
+                  opacity: percent === null ? 0.72 : 1,
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
 // A hairline 60/40 segmented two-stage progress bar for the small styles
-// (Pill, Notch), showing amber Transcribing handing off into violet Refining.
-function ThinProgress({ stage, percent }: { stage: Stage; percent: number | null }) {
+// (Pill, Notch), showing amber Transcribing handing off into violet Refining
+// (just Transcribing, full width, when the mode never uses the LLM).
+function ThinProgress({
+  stage,
+  percent,
+  refineExpected = true,
+}: {
+  stage: Stage;
+  percent: number | null;
+  refineExpected?: boolean;
+}) {
   const isRefine = stage === "refine";
+  const twoStage = isRefine || refineExpected;
   return (
     <div
       className="dw-stage-enter flex min-w-0 flex-1 items-center gap-1"
@@ -546,18 +563,20 @@ function ThinProgress({ stage, percent }: { stage: Stage; percent: number | null
             />
           )}
         </div>
-        <div className="dw-pipeline-seg flex-[2]" aria-hidden="true">
-          {isRefine && (
-            <div
-              className="dw-shimmer h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
-              style={{
-                width: `${percent ?? 100}%`,
-                backgroundColor: STAGE_COLOR.refine,
-                opacity: percent === null ? 0.72 : 1,
-              }}
-            />
-          )}
-        </div>
+        {twoStage && (
+          <div className="dw-pipeline-seg flex-[2]" aria-hidden="true" data-testid="refine-segment">
+            {isRefine && (
+              <div
+                className="dw-shimmer h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none"
+                style={{
+                  width: `${percent ?? 100}%`,
+                  backgroundColor: STAGE_COLOR.refine,
+                  opacity: percent === null ? 0.72 : 1,
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -802,6 +821,10 @@ function WidgetView() {
   // Same for LLM refinement (`refine-progress`), plus which model is
   // doing it (the `refining-started` payload).
   const [refineProgress, setRefineProgress] = useState<number | null>(null);
+  // Whether this dictation's mode can use the LLM at all (`refine-expected`,
+  // sent at stop). When it can't, the Transcribing bar takes the full width
+  // instead of leaving room for a Refining half that never comes.
+  const [refineExpected, setRefineExpected] = useState(true);
   const [refineModel, setRefineModel] = useState<string | null>(null);
   // Elapsed recording time, ticking while recording.
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -1129,6 +1152,7 @@ function WidgetView() {
     });
     const unlistenRefineProgress = listen<number>("refine-progress", (e) => setRefineProgress(e.payload));
     const unlistenProgress = listen<number>("transcribe-progress", (e) => setProgress(e.payload));
+    const unlistenRefineExpected = listen<boolean>("refine-expected", (e) => setRefineExpected(e.payload));
     const unlistenLevel = listen<number>("audio-level", (e) => {
       // Settings' Mic Check emits global audio-level events; ignore them while
       // the floating widget isn't actively recording so idle Pill/Notch stay still.
@@ -1273,6 +1297,7 @@ function WidgetView() {
       unlistenStop.then((f) => f());
       unlistenRefining.then((f) => f());
       unlistenProgress.then((f) => f());
+      unlistenRefineExpected.then((f) => f());
       unlistenRefineProgress.then((f) => f());
       unlistenLevel.then((f) => f());
       unlistenBands.then((f) => f());
@@ -2270,7 +2295,11 @@ function WidgetView() {
               {pausedControls}
             </>
           ) : showProgress ? (
-            <ThinProgress stage={activeStage!.stage} percent={activeStage!.percent} />
+            <ThinProgress
+              stage={activeStage!.stage}
+              percent={activeStage!.percent}
+              refineExpected={refineExpected}
+            />
           ) : showSetup ? (
             setupButton
           ) : meetingDetectPill ? (
@@ -2356,7 +2385,11 @@ function WidgetView() {
                   {isPaused ? (
                     pausedControls
                   ) : showProgress ? (
-                    <ThinProgress stage={activeStage!.stage} percent={activeStage!.percent} />
+                    <ThinProgress
+                      stage={activeStage!.stage}
+                      percent={activeStage!.percent}
+                      refineExpected={refineExpected}
+                    />
                   ) : phase === "recording" ? (
                     (agentQuestionLine ?? (
                       <LevelMeter
@@ -2466,6 +2499,7 @@ function WidgetView() {
               <StageProgress
                 stage={activeStage!.stage}
                 percent={activeStage!.percent}
+                refineExpected={refineExpected}
                 label={activeStage!.label}
                 title={stageTitle}
                 onMouseDown={startDrag}
@@ -2579,6 +2613,7 @@ function WidgetView() {
             <StageProgress
               stage={activeStage!.stage}
               percent={activeStage!.percent}
+              refineExpected={refineExpected}
               label={activeStage!.label}
               title={stageTitle}
               onMouseDown={startDrag}
@@ -2712,6 +2747,7 @@ function WidgetView() {
           <StageProgress
             stage={activeStage!.stage}
             percent={activeStage!.percent}
+            refineExpected={refineExpected}
             label={activeStage!.label}
             title={stageTitle}
             onMouseDown={startDrag}

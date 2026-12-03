@@ -272,6 +272,14 @@ pub fn format_in_project(
     let mut llm_ms = None;
     let mut unrefined = None;
 
+    // AI model and tool names, spelled the way their makers write them
+    // (see `ai_terms.rs`). First, so the user's own replacements below can
+    // still override any of them.
+    let text = if cfg.ai_terms_enabled {
+        crate::ai_terms::apply(&text)
+    } else {
+        text
+    };
     // The user's learned replacements (see `corrections.rs`) fix known
     // mis-hearings first, so every later pass sees the corrected word.
     let text = crate::corrections::apply_replacements(&text, &cfg.replacements);

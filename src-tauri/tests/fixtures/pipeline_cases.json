@@ -237,7 +237,7 @@
     "name": "cli: spoken git commit",
     "input": "Git commit update readme",
     "mode": "cli",
-    "expect": "git commit -m \"update readme\""
+    "expect": "git commit -m \"update README\""
   },
   {
     "name": "cli: literal directive skips the LLM",
@@ -708,5 +708,17 @@
     "input": "That was close. Brace yourself.",
     "mode": "plain",
     "expect": "That was close. Brace yourself."
+  },
+  {
+    "name": "AI model names come out the way their makers write them",
+    "input": "Switch the agent to CloudOpus 5.5 and compare it with GPT 6.2 Soul and Gemini4Argon.",
+    "mode": "plain",
+    "expect": "Switch the agent to Claude Opus 5.5 and compare it with GPT-6.2 Sol and Gemini 4 Argon."
+  },
+  {
+    "name": "AI tools are spelled out in the terminal too",
+    "input": "run Qwen through Olima, not llama-cpp, then push the GGUF to hugging phase",
+    "mode": "cli",
+    "expect": "run Qwen through Ollama, not llama.cpp, then push the GGUF to Hugging Face"
   }
 ]

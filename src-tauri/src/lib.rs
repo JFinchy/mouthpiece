@@ -1,4 +1,5 @@
 mod agents;
+mod ai_terms;
 mod ambient;
 mod app_detect;
 mod attachments;
@@ -452,6 +453,9 @@ pub fn run() {
             get_vocabulary,
             set_vocabulary,
             project::get_project_names_enabled,
+            ai_terms::get_ai_terms,
+            ai_terms::get_ai_terms_enabled,
+            ai_terms::set_ai_terms_enabled,
             project::set_project_names_enabled,
             project::get_project_status,
             get_copy_only,
@@ -625,6 +629,7 @@ pub fn run() {
                 .unwrap_or_default();
             let whisper = WhisperEngine::new(model_id, model_path);
             whisper.set_vocabulary(saved_config.vocabulary.clone());
+            whisper.set_pack_terms(ai_terms::prompt_terms(saved_config.ai_terms_enabled));
 
             app.manage(RecordingState {
                 audio,

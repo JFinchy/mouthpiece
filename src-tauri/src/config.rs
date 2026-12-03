@@ -169,6 +169,10 @@ pub struct AppConfig {
     /// (see `project.rs`, `names.rs`). On by default; nothing leaves the Mac.
     #[serde(default = "default_true")]
     pub project_names_enabled: bool,
+    /// Spell AI model, company and tool names the way their makers write
+    /// them (see `ai_terms.rs`). On by default.
+    #[serde(default = "default_true")]
+    pub ai_terms_enabled: bool,
     /// Learn recurring word-level fixes from History edits (see
     /// `corrections.rs`) and suggest them as vocabulary. On by default; the
     /// store only keeps the changed words, locally.
@@ -246,6 +250,7 @@ impl Default for AppConfig {
             double_tap_fn_enabled: false,
             layout: crate::theme::Layout::default(),
             project_names_enabled: true,
+            ai_terms_enabled: true,
             learn_corrections: true,
             replacements: Vec::new(),
             agent_reply_shortcut: None,

@@ -306,6 +306,81 @@ fn chunked_dictation_with_long_pauses_matches_whole_buffer() {
     assert!(chunked_wer <= 0.2, "chunked WER {chunked_wer:.3}");
 }
 
+/// Last words said after a pause are cut off as their own tiny chunk, and
+/// Whisper used to return nothing for most of them ("thanks", "okay", "send
+/// it" vanished from the end of a dictation).
+#[test]
+#[ignore = "needs macOS `say` and a Whisper model; run with `bun run test:audio`"]
+fn short_last_words_after_a_pause_are_kept() {
+    let model = model_path();
+    assert!(model.exists(), "no Whisper model at {}", model.display());
+    let vad_model = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/silero_vad.onnx");
+    let dir = std::env::temp_dir().join(format!("dw-audio-tail-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = WhisperEngine::new("e2e".into(), model);
+    engine.ensure_loaded().expect("model failed to load");
+
+    let mut lost = Vec::new();
+    let mut cases = 0;
+    for voice in ["Samantha", "Daniel"] {
+        let wav = dir.join(format!("{voice}-main.wav"));
+        speak_as(
+            voice,
+            "Look at the payment handler and add a retry with exponential backoff.",
+            &wav,
+        )
+        .unwrap();
+        let main = segmenter_clip(&crate::stt::load_samples_16k_mono(&wav).unwrap());
+        for last in ["thanks", "okay", "send it", "done"] {
+            let wav = dir.join(format!("{voice}-{}.wav", last.replace(' ', "_")));
+            speak_as(voice, last, &wav).unwrap();
+            let mut recording = main.clone();
+            recording.extend(std::iter::repeat_n(0.0f32, 16_000));
+            recording.extend(segmenter_clip(
+                &crate::stt::load_samples_16k_mono(&wav).unwrap(),
+            ));
+            recording.extend(std::iter::repeat_n(0.0f32, 3_200));
+
+            let vad = crate::live::vad_from_model(&vad_model).expect("VAD failed to load");
+            let mut is_speech = |window: &[f32]| {
+                vad.accept_waveform(window);
+                let speech = vad.detected();
+                vad.clear();
+                speech
+            };
+            let mut segmenter = crate::live::Segmenter::new();
+            let mut texts: Vec<String> = Vec::new();
+            for piece in recording.chunks(1600) {
+                for chunk in segmenter.push(piece, &mut is_speech) {
+                    let context = crate::live::join_texts(&texts);
+                    let text = engine
+                        .transcribe_samples_in_context(&chunk, None, &context, &|_| {})
+                        .unwrap();
+                    texts.push(crate::stt::strip_non_speech(&text));
+                }
+            }
+            assert!(!texts.is_empty(), "the pause should have cut a chunk");
+            let tail = segmenter.finish().expect("the last words should be a tail");
+            let context = crate::live::join_texts(&texts);
+            let text = engine
+                .transcribe_samples_in_context(&tail, None, &context, &|_| {})
+                .unwrap();
+            texts.push(crate::stt::strip_non_speech(&text));
+            let joined = crate::live::join_texts(&texts);
+            cases += 1;
+            if !words(&joined).ends_with(&words(last)) {
+                lost.push(format!("{voice} {last:?}: {joined:?}"));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    println!(
+        "\nshort last words kept in {} of {cases} dictations",
+        cases - lost.len()
+    );
+    assert!(lost.is_empty(), "last words lost:\n{}", lost.join("\n"));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -750,4 +825,146 @@ fn meeting_separates_standup_voices_on_its_own() {
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Whisper returns nothing for clips under a second, which hid the last
+/// words of a dictation but also kept short noise out. Now that short clips
+/// are padded (see `stt::pad_short_clip`), noise, breaths and key clicks
+/// must still come back empty, not as a phantom "Thank you."
+#[test]
+#[ignore = "needs a Whisper model; run with `bun run test:audio`"]
+fn short_noise_stays_silent() {
+    let engine = WhisperEngine::new("e2e".into(), model_path());
+    engine.ensure_loaded().unwrap();
+    let mut seed = 7u32;
+    let mut rnd = move || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / 16777216.0 - 0.5
+    };
+    let mut clips: Vec<(String, Vec<f32>)> = Vec::new();
+    for &len in &[0.3f32, 0.5, 0.7, 0.9, 1.2, 1.8] {
+        let n = (len * 16000.0) as usize;
+        for &amp in &[0.002f32, 0.01, 0.03] {
+            clips.push((
+                format!("noise {len}s amp {amp}"),
+                (0..n).map(|_| rnd() * amp).collect(),
+            ));
+        }
+        // breath: noise burst with an envelope
+        clips.push((
+            format!("breath {len}s"),
+            (0..n)
+                .map(|i| {
+                    let t = i as f32 / n as f32;
+                    rnd() * 0.08 * (std::f32::consts::PI * t).sin()
+                })
+                .collect(),
+        ));
+        // clicks: keyboard-like impulses on low noise
+        clips.push((
+            format!("clicks {len}s"),
+            (0..n)
+                .map(|i| {
+                    if i % 2400 < 40 {
+                        rnd() * 0.6
+                    } else {
+                        rnd() * 0.003
+                    }
+                })
+                .collect(),
+        ));
+    }
+    let mut bad = 0;
+    for (name, c) in &clips {
+        let t = crate::stt::strip_non_speech(
+            &engine
+                .transcribe_samples_in_context(c, None, "Look at the payment handler.", &|_| {})
+                .unwrap(),
+        );
+        if !t.trim().is_empty() {
+            bad += 1;
+        }
+        if !t.trim().is_empty() {
+            println!("  {name:<24} -> {t:?}");
+        }
+    }
+    println!(
+        "\nshort noise: {bad} of {} clips produced words",
+        clips.len()
+    );
+    assert_eq!(bad, 0, "noise was transcribed as words");
+}
+
+/// AI names spoken aloud come out the way their makers write them, with
+/// the built-in pack in Whisper's prompt and its spelling fixes applied
+/// (see `ai_terms.rs`). Also prints the before/after for each sentence.
+#[test]
+#[ignore = "needs a Whisper model; run with `bun run test:audio`"]
+fn ai_names_come_out_right() {
+    let engine = WhisperEngine::new("e2e".into(), model_path());
+    engine.ensure_loaded().unwrap();
+    engine.set_vocabulary(crate::stt::default_vocabulary());
+    let dir = std::env::temp_dir().join(format!("dw-ai-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (spoken, names that must appear exactly)
+    let cases: &[(&str, &[&str])] = &[
+        (
+            "Switch the agent to Claude Opus 5.5 and use Sonnet for the cheap calls.",
+            &["Claude Opus 5.5"],
+        ),
+        (
+            "Run it in Claude Code and then ask Codex to review the diff.",
+            &["Claude Code", "Codex"],
+        ),
+        (
+            "Compare GPT-6.2 Sol against Gemini 4 Neon on the eval set.",
+            &["GPT-6.2 Sol", "Gemini 4 Neon"],
+        ),
+        (
+            "Gemini 4 Argon is deprecated, move to Gemini 4 Carbon.",
+            &["Gemini 4 Argon", "Gemini 4 Carbon"],
+        ),
+        (
+            "We run Qwen and DeepSeek locally through Ollama and LM Studio.",
+            &["Qwen", "DeepSeek", "Ollama", "LM Studio"],
+        ),
+        (
+            "Download the GGUF and quantize it with llama.cpp.",
+            &["GGUF", "llama.cpp"],
+        ),
+        (
+            "OpenRouter routes to Anthropic, OpenAI and Mistral.",
+            &["OpenRouter", "Anthropic", "OpenAI"],
+        ),
+        (
+            "Fine-tune with LoRA on Hugging Face, then serve it with vLLM.",
+            &["LoRA", "Hugging Face", "vLLM"],
+        ),
+        (
+            "Ask ChatGPT, then check Perplexity and Grok.",
+            &["ChatGPT", "Perplexity"],
+        ),
+    ];
+    let mut missed = Vec::new();
+    for (i, (spoken, names)) in cases.iter().enumerate() {
+        let wav = dir.join(format!("ai{i}.wav"));
+        speak_as("Samantha", spoken, &wav).unwrap();
+        let samples = crate::stt::load_samples_16k_mono(&wav).unwrap();
+        engine.set_pack_terms(Vec::new());
+        let before = engine.transcribe_samples(&samples, None).unwrap();
+        engine.set_pack_terms(crate::ai_terms::prompt_terms(true));
+        let after = crate::ai_terms::apply(&engine.transcribe_samples(&samples, None).unwrap());
+        println!(
+            "said   {spoken}\nbefore {}\nafter  {}\n",
+            before.trim(),
+            after.trim()
+        );
+        for name in names.iter() {
+            if !after.contains(name) {
+                missed.push(format!("{name} in {after:?}"));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(missed.is_empty(), "missed: {missed:#?}");
 }
