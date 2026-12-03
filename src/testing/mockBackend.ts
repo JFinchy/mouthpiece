@@ -37,6 +37,9 @@ export type Scenario = {
   historyLock?: boolean;
   /// Saved meetings; defaults to one transcribed and one not.
   meetings?: { id: string; title: string; detail: string | null; state: string; text?: string }[];
+  /// What Jargon's "Explain it aloud" hears, and the grade the model gives.
+  jargonHeard?: string;
+  jargonGrade?: { score: number; feedback: string };
 };
 
 declare global {
@@ -139,6 +142,13 @@ function initialState(scenario: Scenario) {
     vocabulary: ["kubectl", "JSON", "macOS", "Tauri"],
     projectNames: true,
     aiTerms: true,
+    jargon: [
+      { id: "c1", term: "Blast radius", aka: [], definition: "How much breaks when something fails.", tags: [], level: 0, due: 0, reviews: 0, lapses: 0, added: 0 },
+      { id: "c2", term: "CRDT", aka: ["Conflict-Free Replicated Data Type"], definition: "Data structures that merge concurrent edits without coordination.", tags: ["Engineering", "CTO signal"], level: 0, due: 0, reviews: 0, lapses: 0, added: 0 },
+      { id: "c3", term: "Yak Shaving", aka: [], definition: "Doing a seemingly unrelated task to fix a larger problem.", tags: [], level: 0, due: 0, reviews: 0, lapses: 0, added: 0 },
+      { id: "c4", term: "North star", aka: [], definition: "The guiding goal a team steers by.", tags: ["Business"], level: 3, due: 4102444800, reviews: 3, lapses: 0, added: 0 },
+    ] as { id: string; term: string; aka: string[]; definition: string; tags: string[]; level: number; due: number; reviews: number; lapses: number; added: number }[],
+    jargonNextId: 5,
     projectStatus: scenario.projectStatus ?? null,
     snippets: [{ trigger: "pr checklist", body: "- [ ] Tests pass locally\n- [ ] Self-reviewed the diff" }],
     modes: [
@@ -328,6 +338,81 @@ export function installMockBackend() {
     set_vocabulary: setter("vocabulary", "terms"),
     get_project_names_enabled: () => state.projectNames,
     set_project_names_enabled: setter("projectNames", "enabled"),
+    get_jargon_deck: () => structuredClone(state.jargon),
+    add_jargon_card: (args) => {
+      const term = String(args.term ?? "").trim();
+      if (!term) throw "A card needs a term.";
+      const dup = state.jargon.find((c) => c.term.toLowerCase() === term.toLowerCase());
+      if (dup) throw `'${dup.term}' is already in your deck.`;
+      const card = {
+        id: `c${state.jargonNextId++}`,
+        term,
+        aka: [],
+        definition: String(args.definition ?? ""),
+        tags: (args.tags as string[]) ?? [],
+        level: 0,
+        due: 0,
+        reviews: 0,
+        lapses: 0,
+        added: Math.floor(Date.now() / 1000),
+      };
+      state.jargon.push(card);
+      return structuredClone(card);
+    },
+    update_jargon_card: (args) => {
+      const card = state.jargon.find((c) => c.id === args.id);
+      if (!card) throw "That card is no longer in your deck.";
+      card.term = String(args.term);
+      card.definition = String(args.definition);
+      card.tags = (args.tags as string[]) ?? [];
+      return structuredClone(card);
+    },
+    delete_jargon_card: (args) => {
+      state.jargon = state.jargon.filter((c) => c.id !== args.id);
+      return null;
+    },
+    import_jargon: (args) => {
+      let added = 0;
+      let skipped = 0;
+      for (const line of String(args.text ?? "").split("\n")) {
+        const [term, definition = ""] = line.split(/ — | - |: /);
+        if (!term?.trim()) continue;
+        if (state.jargon.some((c) => c.term.toLowerCase() === term.trim().toLowerCase())) {
+          skipped++;
+          continue;
+        }
+        state.jargon.push({
+          id: `c${state.jargonNextId++}`,
+          term: term.trim(),
+          aka: [],
+          definition: definition.trim(),
+          tags: [],
+          level: 0,
+          due: 0,
+          reviews: 0,
+          lapses: 0,
+          added: Math.floor(Date.now() / 1000),
+        });
+        added++;
+      }
+      if (!added && !skipped) throw "Nothing to import.";
+      return { added, skipped };
+    },
+    review_jargon_card: (args) => {
+      const card = state.jargon.find((c) => c.id === args.id);
+      if (!card) throw "That card is no longer in your deck.";
+      card.reviews++;
+      if (args.knew) {
+        card.level = Math.min(card.level + 1, 6);
+        card.due = Math.floor(Date.now() / 1000) + 86400 * [1, 3, 7, 14, 30, 60][card.level - 1];
+      } else {
+        card.level = 0;
+        card.due = Math.floor(Date.now() / 1000);
+      }
+      return structuredClone(card);
+    },
+    listen_jargon_explanation: () => scenario.jargonHeard ?? "It's how much of the system breaks when one thing fails.",
+    grade_jargon_explanation: () => scenario.jargonGrade ?? { score: 2, feedback: "Spot on: you named the spread of damage." },
     get_ai_terms_enabled: () => state.aiTerms,
     set_ai_terms_enabled: setter("aiTerms", "enabled"),
     get_ai_terms: () => [

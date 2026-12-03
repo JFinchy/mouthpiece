@@ -82,6 +82,16 @@ export function IconBook() {
   );
 }
 
+export function IconCards() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <rect x="7" y="4" width="13" height="16" rx="2" />
+      <path d="M4 7v11a2 2 0 0 0 2 2" />
+      <path d="M11 10h5M11 14h3" />
+    </svg>
+  );
+}
+
 export function IconClock() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">

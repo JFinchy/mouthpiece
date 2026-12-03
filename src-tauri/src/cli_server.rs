@@ -218,13 +218,24 @@ fn caller_gone(stream: &UnixStream) -> bool {
     gone
 }
 
-/// Records one dictation and returns its text. Refuses while anything else
-/// is recording, so it never hijacks a dictation the user started.
 fn listen(
     app: &AppHandle,
     prompt: Option<String>,
     timeout_s: Option<u64>,
     stream: &UnixStream,
+) -> Result<String, String> {
+    listen_with(app, prompt, timeout_s, &|| caller_gone(stream))
+}
+
+/// Records one dictation and returns its text. Refuses while anything else
+/// is recording, so it never hijacks a dictation the user started.
+/// `caller_gone` says the asker stopped waiting (the recording is then
+/// thrown away). Also used by Jargon's "Explain it aloud" (`jargon.rs`).
+pub fn listen_with(
+    app: &AppHandle,
+    prompt: Option<String>,
+    timeout_s: Option<u64>,
+    caller_gone: &dyn Fn() -> bool,
 ) -> Result<String, String> {
     use crate::capture::{CaptureState, Request, Trigger};
     let recording = app.state::<crate::recording::RecordingState>();
@@ -271,7 +282,7 @@ fn listen(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         let still_recording = cli.has_pending();
-        if still_recording && caller_gone(stream) {
+        if still_recording && caller_gone() {
             crate::applog!("cli: the caller stopped waiting; discarding the recording");
             if cli.take_pending().is_some() {
                 crate::recording::request_dictation(app, Request::DiscardDictation);

@@ -24,6 +24,7 @@ mod history;
 mod input_devices;
 mod insights;
 mod isolate;
+mod jargon;
 mod lifecycle;
 mod live;
 mod llm;
@@ -456,6 +457,14 @@ pub fn run() {
             ai_terms::get_ai_terms,
             ai_terms::get_ai_terms_enabled,
             ai_terms::set_ai_terms_enabled,
+            jargon::get_jargon_deck,
+            jargon::add_jargon_card,
+            jargon::update_jargon_card,
+            jargon::delete_jargon_card,
+            jargon::import_jargon,
+            jargon::review_jargon_card,
+            jargon::listen_jargon_explanation,
+            jargon::grade_jargon_explanation,
             project::set_project_names_enabled,
             project::get_project_status,
             get_copy_only,
@@ -649,6 +658,7 @@ pub fn run() {
 
             app.manage(ambient::AmbientState::new());
             app.manage(cli_server::CliState::default());
+            jargon::init(app.handle());
             cli_server::start(app.handle());
             if saved_config.ambient_enabled {
                 if let Err(err) = ambient::start(app.handle()) {

@@ -951,6 +951,12 @@ fn complete_cancellable(
     }
 }
 
+/// One answer from the user's local model, for features outside dictation
+/// (Jargon's grading, `jargon.rs`).
+pub fn complete_text(prompt: &str, model: &str, timeout_secs: u64) -> Result<String, String> {
+    complete(prompt, model, timeout_secs)
+}
+
 /// One non-streamed answer from a local model (Ollama, or LM Studio /
 /// llama.cpp / Jan through `local_llm`).
 fn complete(prompt: &str, model: &str, timeout_secs: u64) -> Result<String, String> {

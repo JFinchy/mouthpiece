@@ -6,6 +6,7 @@ const PAGES = [
   ["Dictation", "Dictation"],
   ["Voice", "Voice — Whisper model & isolation"],
   ["Vocabulary", "Vocabulary"],
+  ["Jargon", "Jargon — flash cards for terms and phrases"],
   ["Modes", "Modes — app-aware formatting rules"],
   ["LLM", "LLM — local refinement"],
   ["Insights", "Insights — usage & feature adoption"],

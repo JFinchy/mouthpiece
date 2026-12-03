@@ -50,6 +50,20 @@ built yet.
   under "What's included". Git and GitHub terms too: "against Maine" →
   main, "leave a knit" → nit, "Cherry Pick" → cherry-pick, "ghprcreate" →
   gh pr create, LGTM, WIP PR, README, HEAD, worktree, bisect, monorepo.
+- **Jargon** — flash cards for terms and phrases (Settings → Jargon,
+  `jargon.rs`). Starts with 124 dev, business and AI terms (blast radius,
+  two-way door, CRDT, PagedAttention…), tagged Engineering / AI /
+  Business / CTO signal / Pattern. Add a card (a definition is optional),
+  or paste a list: one per line (`Term — definition`, `Term: definition`,
+  or a bare phrase) or `Term (TAGS) — definition` entries copied from a
+  page. Quiz the cards that are due: flip (Space), then Again (1) or Got
+  it (2); a missed card comes back at the end of the session, and known
+  cards come back after 1, 3, 7, 14, 30 then 60 days. Or "Explain it
+  aloud": dictate an explanation (the widget shows "Explain: <term>") and
+  the local LLM grades it (Nailed it / Partly / Not quite) with a line of
+  feedback; typing works too. Deck terms with unusual spellings (up to
+  12, newest first) also go into Whisper's prompt after your own
+  vocabulary. The deck is stored in `jargon.json` in the app's data folder.
 - **Names from your project** — when the frontmost app is a terminal or an
   editor (VS Code, Cursor, Zed, JetBrains, Sublime), Mouthpiece finds the
   repo you're in (a terminal's shell working directory, or the editor's

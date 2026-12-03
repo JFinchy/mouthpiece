@@ -1,0 +1,903 @@
+[
+ {
+  "term": "Onboarding",
+  "aka": [],
+  "definition": "The process of integrating a new employee into an organization or familiarizing a new customer with a product or service.",
+  "tags": []
+ },
+ {
+  "term": "IaaS",
+  "aka": [
+   "Infrastructure as a Service"
+  ],
+  "definition": "A form of cloud computing that provides virtualized computing resources over the internet.",
+  "tags": []
+ },
+ {
+  "term": "Happy path",
+  "aka": [],
+  "definition": "The default scenario or execution flow in software testing featuring no exceptional or error conditions.",
+  "tags": []
+ },
+ {
+  "term": "Metrics",
+  "aka": [],
+  "definition": "Standards of measurement used to assess performance or progress.",
+  "tags": []
+ },
+ {
+  "term": "Blast radius",
+  "aka": [],
+  "definition": "The extent of the damage or impact caused by a software bug, system failure, or incorrect configuration.",
+  "tags": []
+ },
+ {
+  "term": "Alignment",
+  "aka": [],
+  "definition": "A state of agreement and shared understanding among team members or departments regarding goals and strategies.",
+  "tags": []
+ },
+ {
+  "term": "Holistic",
+  "aka": [],
+  "definition": "Considering the whole system rather than just individual parts.",
+  "tags": []
+ },
+ {
+  "term": "Dead letter queue",
+  "aka": [],
+  "definition": "A service implementation used to store messages or tasks that a system cannot process successfully.",
+  "tags": []
+ },
+ {
+  "term": "Scope Creep",
+  "aka": [],
+  "definition": "Changes, continuous or uncontrolled growth in a project's scope, at any point after the project begins.",
+  "tags": []
+ },
+ {
+  "term": "Two-way door",
+  "aka": [],
+  "definition": "A decision that is easily reversible, meaning it can be made quickly without exhaustive deliberation.",
+  "tags": []
+ },
+ {
+  "term": "In the weeds",
+  "aka": [],
+  "definition": "Being overwhelmed by or overly focused on the intricate, low-level details of a problem, often losing sight of the big picture.",
+  "tags": []
+ },
+ {
+  "term": "Serverless",
+  "aka": [],
+  "definition": "A cloud computing execution model in which the cloud provider dynamically manages the allocation and provisioning of servers.",
+  "tags": []
+ },
+ {
+  "term": "North star",
+  "aka": [],
+  "definition": "A core guiding metric, overarching goal, or shared vision that directs a company's or team's long-term strategy.",
+  "tags": []
+ },
+ {
+  "term": "Technical debt",
+  "aka": [
+   "Tech Debt"
+  ],
+  "definition": "The implied cost of additional rework caused by choosing an easy (limited) solution now instead of using a better approach that would take longer.",
+  "tags": []
+ },
+ {
+  "term": "Leverage",
+  "aka": [],
+  "definition": "To use something to maximum advantage, or work that produces a high output relative to the input.",
+  "tags": []
+ },
+ {
+  "term": "Wheelhouse",
+  "aka": [],
+  "definition": "A person's area of expertise or interest.",
+  "tags": []
+ },
+ {
+  "term": "Value Proposition",
+  "aka": [],
+  "definition": "An innovation, service, or feature intended to make a company or product attractive to customers.",
+  "tags": []
+ },
+ {
+  "term": "Idempotency",
+  "aka": [],
+  "definition": "The property of certain operations in software where applying them multiple times has the same result as applying them once.",
+  "tags": []
+ },
+ {
+  "term": "Boil the ocean",
+  "aka": [],
+  "definition": "Attempting to do something impossibly large, overly complex, or excessively ambitious all at once.",
+  "tags": []
+ },
+ {
+  "term": "Iterate",
+  "aka": [],
+  "definition": "To continuously improve a product, feature, or process through repeated, incremental cycles of development and refinement.",
+  "tags": []
+ },
+ {
+  "term": "Velocity",
+  "aka": [],
+  "definition": "A metric used in agile methodology to measure the amount of work or story points a team can successfully complete during a sprint.",
+  "tags": []
+ },
+ {
+  "term": "Agile",
+  "aka": [],
+  "definition": "A set of frameworks and practices based on the values and principles expressed in the Manifesto for Agile Software Development.",
+  "tags": []
+ },
+ {
+  "term": "Kanban",
+  "aka": [],
+  "definition": "A visual system for managing work as it moves through a process.",
+  "tags": []
+ },
+ {
+  "term": "Sprint",
+  "aka": [],
+  "definition": "A set period of time during which specific work has to be completed and made ready for review.",
+  "tags": []
+ },
+ {
+  "term": "Take it Offline",
+  "aka": [],
+  "definition": "To discuss a topic outside of the current meeting or context.",
+  "tags": []
+ },
+ {
+  "term": "Touch Base",
+  "aka": [],
+  "definition": "To briefly make contact or communicate with someone.",
+  "tags": []
+ },
+ {
+  "term": "SDK",
+  "aka": [
+   "Software Development Kit"
+  ],
+  "definition": "A collection of software development tools in one installable package.",
+  "tags": []
+ },
+ {
+  "term": "Yak Shaving",
+  "aka": [],
+  "definition": "Doing a seemingly useless or unrelated task to fix a larger problem.",
+  "tags": []
+ },
+ {
+  "term": "Eventual consistency",
+  "aka": [],
+  "definition": "A distributed computing model where data will become consistent across all nodes over time, rather than instantaneously.",
+  "tags": []
+ },
+ {
+  "term": "Guardrails",
+  "aka": [],
+  "definition": "Rules, limits, or guidelines put in place to keep a project, system, or process safe and on track.",
+  "tags": []
+ },
+ {
+  "term": "ROI",
+  "aka": [
+   "Return on Investment"
+  ],
+  "definition": "A performance measure used to evaluate the efficiency or profitability of an investment.",
+  "tags": []
+ },
+ {
+  "term": "Abstraction",
+  "aka": [],
+  "definition": "Hiding complex implementation details behind a simpler interface in software engineering.",
+  "tags": []
+ },
+ {
+  "term": "Rubber Ducking",
+  "aka": [],
+  "definition": "A method of debugging code by articulating a problem in spoken or written natural language (originally to an inanimate object like a rubber duck).",
+  "tags": []
+ },
+ {
+  "term": "Paradigm Shift",
+  "aka": [],
+  "definition": "A fundamental change in approach or underlying assumptions.",
+  "tags": []
+ },
+ {
+  "term": "Bandwidth",
+  "aka": [],
+  "definition": "The available time, capacity, or mental energy an individual or team has to take on additional work.",
+  "tags": []
+ },
+ {
+  "term": "Spaghetti Code",
+  "aka": [],
+  "definition": "Source code that has a complex and tangled control structure, making it difficult to maintain.",
+  "tags": []
+ },
+ {
+  "term": "Blue-green deployment",
+  "aka": [],
+  "definition": "A release technique that reduces downtime and risk by running two identical production environments, switching traffic between them.",
+  "tags": []
+ },
+ {
+  "term": "Back pressure",
+  "aka": [],
+  "definition": "A mechanism that slows down the flow of incoming data or requests to prevent a downstream system from being overwhelmed.",
+  "tags": []
+ },
+ {
+  "term": "Dogfooding",
+  "aka": [
+   "Dog fooding"
+  ],
+  "definition": "The practice of an organization using its own product internally to discover bugs and improve usability before releasing it to customers.",
+  "tags": []
+ },
+ {
+  "term": "SaaS",
+  "aka": [
+   "Software as a Service"
+  ],
+  "definition": "A software distribution model in which a third-party provider hosts applications and makes them available to customers over the Internet.",
+  "tags": []
+ },
+ {
+  "term": "Race condition",
+  "aka": [],
+  "definition": "A software bug that occurs when a system's behavior depends on the unpredictable timing or sequence of events.",
+  "tags": []
+ },
+ {
+  "term": "Deep Dive",
+  "aka": [],
+  "definition": "An in-depth exploration or analysis of a specific topic.",
+  "tags": []
+ },
+ {
+  "term": "Boilerplate",
+  "aka": [],
+  "definition": "Sections of code that have to be included in many places with little or no alteration.",
+  "tags": []
+ },
+ {
+  "term": "Forcing function",
+  "aka": [],
+  "definition": "A task, event, or mechanism that forces a team to take action, make a decision, or change their behavior.",
+  "tags": []
+ },
+ {
+  "term": "Monolith",
+  "aka": [],
+  "definition": "A software application in which different components combined into a single program from a single platform.",
+  "tags": []
+ },
+ {
+  "term": "Actionable",
+  "aka": [],
+  "definition": "Able to be done or acted on; having practical value.",
+  "tags": []
+ },
+ {
+  "term": "SLA",
+  "aka": [],
+  "definition": "Service Level Agreement; a contract between a service provider and a client specifying the expected level of service, often in terms of uptime.",
+  "tags": []
+ },
+ {
+  "term": "Feature flags",
+  "aka": [],
+  "definition": "Toggles in the code that allow developers to enable or disable features without deploying new code.",
+  "tags": []
+ },
+ {
+  "term": "Buy-in",
+  "aka": [],
+  "definition": "Agreement, support, or commitment from stakeholders for a proposed idea or project.",
+  "tags": []
+ },
+ {
+  "term": "Long pole in the tent",
+  "aka": [],
+  "definition": "The most time-consuming, critical, or difficult phase of a project that dictates the overall schedule.",
+  "tags": []
+ },
+ {
+  "term": "Ecosystem",
+  "aka": [],
+  "definition": "A complex network or interconnected system.",
+  "tags": []
+ },
+ {
+  "term": "Ping",
+  "aka": [],
+  "definition": "To send a quick message or notification to someone.",
+  "tags": []
+ },
+ {
+  "term": "Circuit breaker",
+  "aka": [],
+  "definition": "A design pattern used to detect failures and encapsulate the logic of preventing a failure from constantly recurring.",
+  "tags": []
+ },
+ {
+  "term": "Lift and shift",
+  "aka": [],
+  "definition": "A migration strategy that involves moving an application or operation from one environment to another without redesigning it.",
+  "tags": []
+ },
+ {
+  "term": "Post-mortem",
+  "aka": [],
+  "definition": "A collaborative, typically blameless review meeting held after a project or incident to analyze what went wrong and how to improve.",
+  "tags": []
+ },
+ {
+  "term": "Silo",
+  "aka": [],
+  "definition": "A system, process, department, etc. that operates in isolation from others.",
+  "tags": []
+ },
+ {
+  "term": "Microservices",
+  "aka": [],
+  "definition": "An architectural style that structures an application as a collection of loosely coupled services.",
+  "tags": []
+ },
+ {
+  "term": "Stakeholder",
+  "aka": [],
+  "definition": "A person with an interest or concern in something, especially a business.",
+  "tags": []
+ },
+ {
+  "term": "Move the needle",
+  "aka": [],
+  "definition": "To generate a significant, noticeable, and positive impact on a specific metric or goal.",
+  "tags": []
+ },
+ {
+  "term": "Greenfield",
+  "aka": [],
+  "definition": "A completely new project that lacks any constraints imposed by prior work or existing infrastructure.",
+  "tags": []
+ },
+ {
+  "term": "Pivot",
+  "aka": [],
+  "definition": "A fundamental change in a business strategy.",
+  "tags": []
+ },
+ {
+  "term": "Footgun",
+  "aka": [],
+  "definition": "A feature, tool, or design pattern in software engineering that makes it exceptionally easy for a user or developer to accidentally make a catastrophic mistake, effectively 'shooting themselves in the foot.'",
+  "tags": []
+ },
+ {
+  "term": "Scalable",
+  "aka": [],
+  "definition": "Able to be changed in size or scale, typically to handle a growing amount of work.",
+  "tags": []
+ },
+ {
+  "term": "Traction",
+  "aka": [],
+  "definition": "The extent to which a product, idea, etc., gains popularity or acceptance.",
+  "tags": []
+ },
+ {
+  "term": "OKR",
+  "aka": [],
+  "definition": "Objectives and Key Results; a popular organizational goal-setting framework used to define measurable goals and track their outcomes.",
+  "tags": []
+ },
+ {
+  "term": "Low-Hanging Fruit",
+  "aka": [],
+  "definition": "Tasks, actions, or goals that are easily achievable and do not require a lot of effort.",
+  "tags": []
+ },
+ {
+  "term": "Land and expand",
+  "aka": [],
+  "definition": "A sales or growth strategy where a business starts with a small deal or limited scope in an organization and expands its footprint over time.",
+  "tags": []
+ },
+ {
+  "term": "Deliverable",
+  "aka": [],
+  "definition": "A tangible or intangible good or service produced as a result of a project.",
+  "tags": []
+ },
+ {
+  "term": "Latency",
+  "aka": [],
+  "definition": "The amount of time it takes for data or a request to travel from its source to its destination and back.",
+  "tags": []
+ },
+ {
+  "term": "MVP",
+  "aka": [
+   "Minimum Viable Product"
+  ],
+  "definition": "A product with just enough features to satisfy early customers and provide feedback for future product development.",
+  "tags": []
+ },
+ {
+  "term": "DevOps",
+  "aka": [],
+  "definition": "A set of practices that combines software development (Dev) and IT operations (Ops).",
+  "tags": []
+ },
+ {
+  "term": "Bottleneck",
+  "aka": [],
+  "definition": "A point of congestion or a limiting factor in a system that restricts flow and slows down overall performance.",
+  "tags": []
+ },
+ {
+  "term": "Bikeshedding",
+  "aka": [],
+  "definition": "Spending disproportionate time on trivial issues while neglecting important ones.",
+  "tags": []
+ },
+ {
+  "term": "Circle Back",
+  "aka": [],
+  "definition": "To discuss a topic at a later time.",
+  "tags": []
+ },
+ {
+  "term": "Cruft",
+  "aka": [],
+  "definition": "Poorly designed, unnecessarily complicated, or unwanted code or software.",
+  "tags": []
+ },
+ {
+  "term": "Pain Point",
+  "aka": [],
+  "definition": "A specific problem that prospective customers of your business are experiencing.",
+  "tags": []
+ },
+ {
+  "term": "CI/CD",
+  "aka": [],
+  "definition": "Continuous Integration and Continuous Deployment/Delivery. Practices that automate the software release process.",
+  "tags": []
+ },
+ {
+  "term": "Ideation",
+  "aka": [],
+  "definition": "The process of forming ideas or concepts.",
+  "tags": []
+ },
+ {
+  "term": "Synergy",
+  "aka": [],
+  "definition": "The combined value and performance of two companies or teams will be greater than the sum of the separate individual parts.",
+  "tags": []
+ },
+ {
+  "term": "PaaS",
+  "aka": [
+   "Platform as a Service"
+  ],
+  "definition": "A cloud computing model in which a third-party provider delivers hardware and software tools to users over the internet.",
+  "tags": []
+ },
+ {
+  "term": "Blocking",
+  "aka": [],
+  "definition": "A state where progress on a task is halted because it depends on another task, system, or person to finish first.",
+  "tags": []
+ },
+ {
+  "term": "Blameless Post Mortem",
+  "aka": [],
+  "definition": "An incident review process focused on identifying systemic causes of a failure without punishing or blaming individuals.",
+  "tags": []
+ },
+ {
+  "term": "Frictionless",
+  "aka": [],
+  "definition": "Easy, smooth, and without obstacles or difficulties.",
+  "tags": []
+ },
+ {
+  "term": "Granular",
+  "aka": [],
+  "definition": "Detailed or specific.",
+  "tags": []
+ },
+ {
+  "term": "Scrum",
+  "aka": [],
+  "definition": "An agile framework for developing, delivering, and sustaining complex products.",
+  "tags": []
+ },
+ {
+  "term": "Load shedding",
+  "aka": [],
+  "definition": "The deliberate dropping of incoming traffic or non-critical requests to keep a heavily loaded system stable and online.",
+  "tags": []
+ },
+ {
+  "term": "API",
+  "aka": [
+   "Application Programming Interface"
+  ],
+  "definition": "A set of functions and procedures allowing the creation of applications that access the features or data of an operating system, application, or other service.",
+  "tags": []
+ },
+ {
+  "term": "Leaky abstraction",
+  "aka": [],
+  "definition": "A software abstraction that exposes underlying details or limitations it was supposed to hide.",
+  "tags": []
+ },
+ {
+  "term": "Tail Latency Amplification",
+  "aka": [],
+  "definition": "In fan-out architectures, when a parent request waits on N parallel downstream calls, its p99 latency is dictated by the slowest single dependency—turning a 1% slow event into a high-probability user stall.",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Request Coalescing",
+  "aka": [
+   "Singleflight"
+  ],
+  "definition": "Deduplicating concurrent identical in-flight cache misses so only one request hits the origin database while all other callers share the resulting promise, preventing cache stampedes.",
+  "tags": [
+   "CTO signal",
+   "Engineering",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Monotonic Fencing Tokens",
+  "aka": [],
+  "definition": "A strictly increasing sequence number issued by a lock service and validated by the storage resource to reject delayed writes from zombie processes whose lock lease expired.",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Transactional Outbox Pattern",
+  "aka": [],
+  "definition": "Eliminating dual-write partial failures by inserting domain events into a local database outbox table within the same ACID transaction as the state change, then asynchronously relaying them to a broker.",
+  "tags": [
+   "CTO signal",
+   "Engineering",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Prefix KV-Cache Routing",
+  "aka": [],
+  "definition": "Structuring LLM prompts with a deterministic static prefix (system instructions, schemas, few-shot examples) and routing requests to sticky inference workers so precomputed attention Key-Value tensors are reused, cutting TTFT and input COGS by up to 80%.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "PagedAttention",
+  "aka": [],
+  "definition": "An LLM inference memory management algorithm (popularized by vLLM) that partitions attention Key-Value caches into non-contiguous virtual memory blocks, eliminating GPU VRAM fragmentation and multiplying batch throughput.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Write Amplification Factor",
+  "aka": [
+   "WAF"
+  ],
+  "definition": "The ratio of physical bytes written to underlying flash/disk storage versus logical bytes written by the application—heavily inflated by B-Tree page splits, Postgres MVCC tuple versioning, or LSM compaction.",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Inverse Conway Maneuver",
+  "aka": [],
+  "definition": "Deliberately restructuring engineering teams and ownership boundaries first in order to force the software architecture to evolve toward desired decoupled service boundaries.",
+  "tags": [
+   "CTO signal",
+   "Business",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Goodhart's Law in Evals",
+  "aka": [],
+  "definition": "When an automated LLM benchmark or eval metric becomes the sole optimization target, models overfit to superficial rubric artifacts while real-world production utility degrades.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Law"
+  ]
+ },
+ {
+  "term": "Blast Radius Bulkheading",
+  "aka": [],
+  "definition": "Partitioning compute pools, connection limits, and storage shards into isolated cells (by tenant or criticality) so a noisy neighbor or poison-pill workload cannot sink the entire fleet.",
+  "tags": [
+   "CTO signal",
+   "Engineering",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Two-Way vs. One-Way Door Decisions",
+  "aka": [],
+  "definition": "Classifying choices into irreversible, high-consequence commitments (Type-1: public API contracts, storage schemas) requiring deep RFC scrutiny versus reversible experiments (Type-2) delegated for speed.",
+  "tags": [
+   "CTO signal",
+   "Business"
+  ]
+ },
+ {
+  "term": "Gross Margin COGS Compression",
+  "aka": [],
+  "definition": "Reducing the marginal infrastructure, database, and AI inference cost required to serve each dollar of recurring revenue (ARR), directly expanding SaaS gross margin.",
+  "tags": [
+   "CTO signal",
+   "Business"
+  ]
+ },
+ {
+  "term": "Head-of-Line (HOL) Blocking",
+  "aka": [],
+  "definition": "When a single slow or dropped packet/message at the front of a queue stalls all subsequent independent streams behind it (e.g., TCP packet loss stalling multiplexed HTTP/2 streams, solved by QUIC/HTTP/3).",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Split-Brain Quorum",
+  "aka": [],
+  "definition": "A catastrophic partition failure where two isolated sub-clusters both believe they are the active primary and accept conflicting writes because neither enforced a strict majority (N/2 + 1) consensus lease.",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Semantic Router",
+  "aka": [],
+  "definition": "An ultra-low-latency embedding or classifier layer placed in front of LLMs that classifies user intent in milliseconds and deflects routine queries to deterministic code or small quantized models.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Shadow Mode Evaluation",
+  "aka": [
+   "Dark Launch"
+  ],
+  "definition": "Tees live production traffic to a candidate model or service asynchronously in the background, logging outputs for parity and latency comparison without exposing users to unverified responses.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Speculative Decoding",
+  "aka": [],
+  "definition": "Accelerating autoregressive LLM generation by using a tiny, fast draft model to predict multiple candidate tokens ahead and verifying them in a single parallel forward pass of the target frontier model.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Optimistic UI Reconciliation",
+  "aka": [],
+  "definition": "Applying user mutations to the local client store immediately for zero-latency feedback, while queuing an idempotent command and deterministically rolling back or merging if the server rejects it.",
+  "tags": [
+   "CTO signal",
+   "Engineering",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Backpressure & Load Shedding",
+  "aka": [],
+  "definition": "Protecting system survival under overload by bounding queue depths, propagating slow-down signals upstream (backpressure), and intentionally rejecting excess low-priority requests early (load shedding).",
+  "tags": [
+   "CTO signal",
+   "Engineering",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Bimodal Latency Distribution",
+  "aka": [],
+  "definition": "A latency profile with two distinct peaks—typically a fast p50 path (cache hits, warm pools) and a painful p99 spike caused by garbage collection pauses, cold starts, or lock contention.",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Reciprocal Rank Fusion",
+  "aka": [
+   "RRF"
+  ],
+  "definition": "A parameter-free rank aggregation formula that merges sparse lexical search results (BM25) and dense vector similarity rankings into a single unified hybrid retrieval list.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Cross-Encoder Reranking",
+  "aka": [],
+  "definition": "A second-stage retrieval pass that feeds the query and top-K candidate chunks jointly through a full self-attention transformer to compute high-precision relevance scores before LLM generation.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Token-Budget Circuit Breaker",
+  "aka": [],
+  "definition": "A deterministic runtime guardrail on agentic workflows that halts execution and triggers a graceful fallback if cumulative token spend or cyclic tool hops exceed a strict per-trace ceiling.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Business",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Change Data Capture (CDC) WAL Tailing",
+  "aka": [],
+  "definition": "Streaming committed row-level mutations directly from the database Write-Ahead Log (e.g., via Debezium) into event streams without polling overhead or application dual-writes.",
+  "tags": [
+   "CTO signal",
+   "Engineering",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "CRDT",
+  "aka": [
+   "Conflict-Free Replicated Data Type"
+  ],
+  "definition": "A family of data structures whose state or operation deltas are mathematically commutative, associative, and idempotent, guaranteeing eventual convergence across concurrent offline/multiplayer edits without central coordination.",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Transaction-Mode Connection Multiplexing",
+  "aka": [],
+  "definition": "Pooling database connections (e.g., via PgBouncer) so thousands of stateless application or serverless workers borrow a physical Postgres backend process only for the millisecond duration of a single transaction.",
+  "tags": [
+   "CTO signal",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Row-Level Security (RLS) Tenant Isolation",
+  "aka": [],
+  "definition": "Enforcing multi-tenant data access policies directly inside the database engine using session-bound cryptographic claims, ensuring a missing application WHERE clause can never leak cross-tenant data.",
+  "tags": [
+   "CTO signal",
+   "Engineering",
+   "Pattern"
+  ]
+ },
+ {
+  "term": "Feature-Velocity Tax",
+  "aka": [],
+  "definition": "The measurable percentage of sprint capacity lost to accidental complexity, brittle coupling, and manual regression ceremony—used by CTOs to justify targeted refactoring in business ROI terms.",
+  "tags": [
+   "CTO signal",
+   "Business",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "SLO Error Budget Governance",
+  "aka": [],
+  "definition": "Using the remaining allowance of unreliability (100% minus the Service Level Objective) as an objective control loop: teams ship rapidly while budget exists, and freeze feature launches to fix reliability when exhausted.",
+  "tags": [
+   "CTO signal",
+   "Business",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Prefill vs. Decode Disaggregation",
+  "aka": [],
+  "definition": "Separating compute-bound prompt processing (Prefill) from memory-bandwidth-bound token generation (Decode) onto distinct GPU pools to prevent long-context prompts from stalling active token streams.",
+  "tags": [
+   "CTO signal",
+   "AI",
+   "Engineering"
+  ]
+ },
+ {
+  "term": "Structured Interview",
+  "aka": [],
+  "definition": "An interview where every candidate gets the same questions, scored against a written rubric.",
+  "tags": [
+   "Business",
+   "CTO signal"
+  ]
+ },
+ {
+  "term": "Career Ladder",
+  "aka": [],
+  "definition": "A written description of each level's expected scope, impact and behaviors, for IC and management tracks.",
+  "tags": [
+   "Business",
+   "CTO signal"
+  ]
+ },
+ {
+  "term": "Calibration",
+  "aka": [],
+  "definition": "Leaders comparing ratings or levels across teams so the same standard applies everywhere.",
+  "tags": [
+   "Business",
+   "CTO signal"
+  ]
+ },
+ {
+  "term": "Team Topologies",
+  "aka": [],
+  "definition": "A model of four team types (stream-aligned, platform, enabling, complicated-subsystem) and how they should interact.",
+  "tags": [
+   "Business",
+   "CTO signal"
+  ]
+ },
+ {
+  "term": "Deployment Rework Rate",
+  "aka": [],
+  "definition": "DORA's fifth delivery metric: the share of deployments that are unplanned, made to fix a problem users saw in an earlier deployment.",
+  "tags": [
+   "Engineering",
+   "CTO signal"
+  ]
+ },
+ {
+  "term": "SPACE Framework",
+  "aka": [],
+  "definition": "A model of developer productivity across satisfaction, performance, activity, communication and efficiency.",
+  "tags": [
+   "Business",
+   "CTO signal"
+  ]
+ }
+]

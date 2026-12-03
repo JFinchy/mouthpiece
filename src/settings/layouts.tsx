@@ -5,12 +5,13 @@ import { shortcutLabel, type ShortcutConfig } from "../shortcut";
 import { type WaveformConfig } from "../waveformConfig";
 import { ReadinessPanel } from "./ReadinessPanel";
 import { type ReadinessFix } from "./readiness";
-import { IconAgent, IconBook, IconChart, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconWave, IconWindow } from "./icons";
+import { IconAgent, IconBook, IconCards, IconChart, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconWave, IconWindow } from "./icons";
 import { type ModelStatus } from "./shared";
 import { AgentsSection } from "./sections/agents";
 import { AboutSection, LogsSection, UpdatesSection } from "./sections/app";
 import { DeviceSection, GeneralSection, ShortcutSection, VoiceCommandsSection } from "./sections/dictation";
 import { HistorySection } from "./sections/history";
+import { JargonSection } from "./sections/jargon";
 import { InsightsSection } from "./sections/insights";
 import { DeliverySection, WebhookSection } from "./sections/integrations";
 import { LlmSection } from "./sections/llm";
@@ -23,6 +24,7 @@ export type PageId =
   | "dictation"
   | "voice"
   | "vocabulary"
+  | "jargon"
   | "modes"
   | "llm"
   | "insights"
@@ -39,6 +41,7 @@ export const NAV: { id: PageId; label: string; icon: () => ReactElement }[] = [
   { id: "appearance", label: "Appearance", icon: IconPalette },
   { id: "voice", label: "Voice", icon: IconWave },
   { id: "vocabulary", label: "Vocabulary", icon: IconBook },
+  { id: "jargon", label: "Jargon", icon: IconCards },
   { id: "modes", label: "Modes", icon: IconWindow },
   { id: "llm", label: "LLM", icon: IconCpu },
   { id: "insights", label: "Insights", icon: IconChart },
@@ -57,6 +60,7 @@ export const PAGE_TITLE: Record<PageId, string> = {
   dictation: "Dictation",
   voice: "Voice — Whisper model & isolation",
   vocabulary: "Vocabulary",
+  jargon: "Jargon — flash cards for terms and phrases",
   modes: "Modes — app-aware formatting rules",
   llm: "LLM — local refinement",
   insights: "Insights — usage & feature adoption",
@@ -216,6 +220,7 @@ export function SidebarLayout({
                 <SnippetsSection />
               </>
             )}
+            {page === "jargon" && <JargonSection />}
             {page === "modes" && <AppModesSection />}
             {page === "llm" && <LlmSection />}
             {page === "insights" && <InsightsSection />}
@@ -1123,6 +1128,10 @@ export function ChainLayout({
               <VoiceIsolationSection />
               <VocabularySection />
               <SnippetsSection />
+              <div className="mb-4 border-t border-base-content/10 pt-3">
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide opacity-60">Jargon</h3>
+                <JargonSection />
+              </div>
             </>
           )}
           {active === "mode" && <AppModesSection />}

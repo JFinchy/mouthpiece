@@ -69,6 +69,8 @@ pub struct WhisperEngine {
     /// ranked best first; empty when there is none.
     project_terms: Mutex<Vec<String>>,
     pack_terms: Mutex<Vec<String>>,
+    /// The Jargon deck's share of the prompt (`jargon::prompt_terms_of`).
+    jargon_terms: Mutex<Vec<String>>,
     contexts: Mutex<HashMap<String, LoadedModel>>,
     /// Learned speed per model: milliseconds of compute per second of
     /// audio, on this Mac. Drives the transcription progress estimate.
@@ -136,6 +138,7 @@ impl WhisperEngine {
             vocabulary: Mutex::new(default_vocabulary()),
             project_terms: Mutex::new(Vec::new()),
             pack_terms: Mutex::new(Vec::new()),
+            jargon_terms: Mutex::new(Vec::new()),
             contexts: Mutex::new(HashMap::new()),
             speed_ms_per_audio_s: Mutex::new(HashMap::new()),
         }
@@ -157,6 +160,12 @@ impl WhisperEngine {
     /// the prompt after the user's vocabulary, before project names.
     pub fn set_pack_terms(&self, terms: Vec<String>) {
         *self.pack_terms.lock().unwrap() = terms;
+    }
+
+    /// Terms from the Jargon deck (see `jargon.rs`), budgeted like the
+    /// built-in pack.
+    pub fn set_jargon_terms(&self, terms: Vec<String>) {
+        *self.jargon_terms.lock().unwrap() = terms;
     }
 
     /// Switches the global default model (used whenever a recording has no
@@ -318,7 +327,14 @@ impl WhisperEngine {
         // prompt, so continuity wins over the lowest-ranked names.
         let terms = crate::names::whisper_prompt(
             &self.project_terms.lock().unwrap(),
-            &self.pack_terms.lock().unwrap(),
+            &self
+                .pack_terms
+                .lock()
+                .unwrap()
+                .iter()
+                .chain(self.jargon_terms.lock().unwrap().iter())
+                .cloned()
+                .collect::<Vec<_>>(),
             &self.vocabulary.lock().unwrap(),
         );
         let vocab_prompt = build_prompt(std::slice::from_ref(&terms), context);
