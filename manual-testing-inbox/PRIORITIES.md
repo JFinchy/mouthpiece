@@ -23,6 +23,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Compare mode: Superwhisper and Wispr Flow run alongside, three results saved - see `compare-mode.md`
 - [ ] Jargon flash cards (deck, quiz, explain aloud) - see `jargon.md`
 - [ ] AI and Git terms spelled right - see `ai-names.md`
 - [ ] Meeting meters: Them / You lanes, warning when the call can't be heard - see `meeting-call-audio.md`

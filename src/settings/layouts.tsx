@@ -9,6 +9,7 @@ import { IconAgent, IconBook, IconCards, IconChart, IconClock, IconCpu, IconGear
 import { type ModelStatus } from "./shared";
 import { AgentsSection } from "./sections/agents";
 import { AboutSection, LogsSection, UpdatesSection } from "./sections/app";
+import { CompareSection } from "./sections/compare";
 import { DeviceSection, GeneralSection, ShortcutSection, VoiceCommandsSection } from "./sections/dictation";
 import { HistorySection } from "./sections/history";
 import { JargonSection } from "./sections/jargon";
@@ -240,7 +241,12 @@ export function SidebarLayout({
                 <AboutSection />
               </>
             )}
-            {page === "advanced" && <LogsSection />}
+            {page === "advanced" && (
+              <>
+                <CompareSection />
+                <LogsSection />
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1170,6 +1176,7 @@ export function ChainLayout({
               <div className="mb-4 border-t border-base-content/10 pt-3">
                 <AboutSection />
               </div>
+              <CompareSection />
               <LogsSection />
             </>
           )}

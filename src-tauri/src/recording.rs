@@ -98,7 +98,11 @@ fn stop_dictation(app: &AppHandle, state: &RecordingState) {
         .state::<crate::agents::AgentState>()
         .take_pending_reply();
     let capture = app.state::<crate::cli_server::CliState>().take_pending();
-    match state.audio.stop() {
+    let stopped = state.audio.stop();
+    // A dictation for an agent isn't compared; the other apps still stop.
+    let for_agent = reply.is_some() || capture.is_some();
+    crate::compare::on_stop(app, stopped.as_ref().ok().map(|p| p.as_path()), for_agent);
+    match stopped {
         Ok(path) => {
             // Before `recording-stopped`, so the widget's progress bar starts
             // out the right shape: no LLM half when the mode never uses one.
@@ -112,6 +116,7 @@ fn stop_dictation(app: &AppHandle, state: &RecordingState) {
             std::thread::spawn(move || {
                 crate::discard::set_processing(&app, true);
                 transcribe_and_paste(&app, &path, stopped_at, live, reply, capture);
+                crate::compare::release(&app);
                 crate::discard::set_processing(&app, false);
                 // Raw voice recordings shouldn't accumulate in /tmp; history
                 // keeps the transcript, not the audio.
@@ -140,6 +145,7 @@ fn discard_dictation(app: &AppHandle, state: &RecordingState) {
     // Dropped: a `mouthpiece listen` caller hears there's no answer.
     drop(app.state::<crate::cli_server::CliState>().take_pending());
     crate::discard::release_escape(app);
+    crate::compare::on_stop(app, None, true);
     match state.audio.stop() {
         Ok(path) => {
             crate::applog!("recording: deleted");
@@ -201,6 +207,7 @@ fn start_dictation(app: &AppHandle, state: &RecordingState, session: u64) {
     state.audio.start();
 
     let cfg = crate::config::load(app);
+    crate::compare::on_start(app, &cfg);
     *state.live.lock().unwrap() = cfg
         .live_transcribe_enabled
         .then(|| crate::live::LiveSession::start(app));
@@ -476,6 +483,7 @@ fn transcribe_and_paste(
             // heard, needed to tell a real STT mis-transcription apart from
             // a bug in one of those passes when a voice command misfires.
             crate::applog!("whisper: raw transcript={}", crate::logging::said(&text));
+            crate::compare::note_raw(app, &text);
 
             let text = crate::stt::strip_non_speech(&text);
             if text.is_empty() {
@@ -791,6 +799,26 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
             );
             crate::sounds::play(app, crate::sounds::Cue::Error);
         }
+        return;
+    }
+
+    // Compare mode: the text is saved next to Superwhisper's and Wispr
+    // Flow's instead of pasted, since they paste too.
+    if !formatted.is_empty()
+        && crate::compare::claim(
+            app,
+            crate::compare::Ours {
+                text: formatted.clone(),
+                mode: mode_label.clone(),
+                latency_ms: ctx.stopped_at.map(|t| t.elapsed().as_millis() as u64),
+            },
+        )
+    {
+        crate::sounds::play(app, crate::sounds::Cue::Done);
+        let _ = app.emit(
+            "transcript-copied",
+            "Saved for comparison, not pasted".to_string(),
+        );
         return;
     }
 

@@ -173,6 +173,14 @@ pub struct AppConfig {
     /// them (see `ai_terms.rs`). On by default.
     #[serde(default = "default_true")]
     pub ai_terms_enabled: bool,
+    /// Compare mode (see `compare.rs`): each dictation also runs in
+    /// Superwhisper and Wispr Flow, and the three results are saved side by
+    /// side instead of pasted. Off by default.
+    #[serde(default)]
+    pub compare_enabled: bool,
+    /// How Compare mode starts and stops Superwhisper.
+    #[serde(default)]
+    pub compare_superwhisper_trigger: crate::compare::SuperwhisperTrigger,
     /// Learn recurring word-level fixes from History edits (see
     /// `corrections.rs`) and suggest them as vocabulary. On by default; the
     /// store only keeps the changed words, locally.
@@ -251,6 +259,8 @@ impl Default for AppConfig {
             layout: crate::theme::Layout::default(),
             project_names_enabled: true,
             ai_terms_enabled: true,
+            compare_enabled: false,
+            compare_superwhisper_trigger: Default::default(),
             learn_corrections: true,
             replacements: Vec::new(),
             agent_reply_shortcut: None,

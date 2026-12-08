@@ -142,6 +142,8 @@ function initialState(scenario: Scenario) {
     vocabulary: ["kubectl", "JSON", "macOS", "Tauri"],
     projectNames: true,
     aiTerms: true,
+    compareEnabled: false,
+    compareTrigger: "link",
     jargon: [
       { id: "c1", term: "Blast radius", aka: [], definition: "How much breaks when something fails.", tags: [], level: 0, due: 0, reviews: 0, lapses: 0, added: 0 },
       { id: "c2", term: "CRDT", aka: ["Conflict-Free Replicated Data Type"], definition: "Data structures that merge concurrent edits without coordination.", tags: ["Engineering", "CTO signal"], level: 0, due: 0, reviews: 0, lapses: 0, added: 0 },
@@ -413,6 +415,18 @@ export function installMockBackend() {
     },
     listen_jargon_explanation: () => scenario.jargonHeard ?? "It's how much of the system breaks when one thing fails.",
     grade_jargon_explanation: () => scenario.jargonGrade ?? { score: 2, feedback: "Spot on: you named the spread of damage." },
+    get_compare_settings: () => ({
+      enabled: state.compareEnabled,
+      superwhisper_trigger: state.compareTrigger,
+      superwhisper_installed: true,
+      superwhisper_shortcut: "⌥Space",
+      flow_installed: true,
+      runs: 2,
+      folder: "/Users/you/Library/Application Support/com.devwhisper.app/comparisons",
+    }),
+    set_compare_enabled: setter("compareEnabled", "enabled"),
+    set_compare_superwhisper_trigger: setter("compareTrigger", "trigger"),
+    reveal_comparisons: () => null,
     get_ai_terms_enabled: () => state.aiTerms,
     set_ai_terms_enabled: setter("aiTerms", "enabled"),
     get_ai_terms: () => [

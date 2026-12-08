@@ -11,6 +11,7 @@ pub mod cli;
 mod cli_server;
 mod clipboard;
 mod commit_message;
+mod compare;
 mod config;
 mod corrections;
 mod discard;
@@ -457,6 +458,10 @@ pub fn run() {
             ai_terms::get_ai_terms,
             ai_terms::get_ai_terms_enabled,
             ai_terms::set_ai_terms_enabled,
+            compare::get_compare_settings,
+            compare::set_compare_enabled,
+            compare::set_compare_superwhisper_trigger,
+            compare::reveal_comparisons,
             jargon::get_jargon_deck,
             jargon::add_jargon_card,
             jargon::update_jargon_card,
@@ -609,6 +614,7 @@ pub fn run() {
             logging::set_log_transcripts(saved_config.log_transcripts);
             app.manage(privacy::PrivacyState::default());
             app.manage(discard::DiscardState::default());
+            app.manage(compare::CompareState::default());
             app.manage(PendingSettingsNav::default());
             app.manage(meeting::MeetingState::default());
             meeting::spawn_auto_detect(app.handle().clone());

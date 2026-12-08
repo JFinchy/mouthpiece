@@ -50,6 +50,19 @@ built yet.
   under "What's included". Git and GitHub terms too: "against Maine" →
   main, "leave a knit" → nit, "Cherry Pick" → cherry-pick, "ghprcreate" →
   gh pr create, LGTM, WIP PR, README, HEAD, worktree, bisect, monorepo.
+- **Compare mode** — measure Mouthpiece against Superwhisper and Wispr
+  Flow (Settings → Advanced → Compare with other apps, `compare.rs`). Off
+  by default. Each dictation also starts and stops the other two (Flow
+  through its `wispr-flow://start-hands-free` / `stop-hands-free` links,
+  Superwhisper through `superwhisper://record/start` and `record/stop`, or its own shortcut, read
+  from its preferences), so all three hear the same speech. Mouthpiece
+  doesn't paste; once all three finish, it saves one JSON line per run to
+  `comparisons/runs.jsonl` in its data folder: its own text, Whisper's raw
+  text, mode and latency; Superwhisper's result, raw result, model and
+  processing time (from `~/Documents/superwhisper/recordings`); Flow's
+  pasted, formatted and raw speech text and latency (read-only from its
+  `flow.sqlite` history); and a copy of the audio, so a run can be
+  replayed through a newer build. Dictations for agents aren't compared.
 - **Jargon** — flash cards for terms and phrases (Settings → Jargon,
   `jargon.rs`). Starts with 124 dev, business and AI terms (blast radius,
   two-way door, CRDT, PagedAttention…), tagged Engineering / AI /
