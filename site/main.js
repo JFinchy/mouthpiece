@@ -158,9 +158,13 @@ const body = $("[data-demo-body]");
 const title = $("[data-demo-title]");
 const widget = $("[data-widget]");
 const label = $("[data-widget-label]");
+const timeEl = $("[data-widget-time]");
+const stageEl = $("[data-widget-stage]");
+const pctEl = $("[data-widget-pct]");
 const fill = $("[data-widget-fill]");
+const refineFill = $("[data-widget-refine]");
 const spoken = $("[data-spoken]");
-const meterBars = widget ? [...widget.querySelectorAll(".widget-meter i")] : [];
+const waveBars = widget ? [...widget.querySelectorAll(".w-wave i")] : [];
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 let visible = true;
@@ -186,15 +190,29 @@ function renderTyped(output, chars, caret) {
   return html + (caret ? '<span class="caret"></span>' : "");
 }
 
+// Mirrors the app's widget: a label when ready, waiting or pasted; the
+// waveform and timer while listening; the two-stage bar while it works.
 function setStage(stage, text, percent) {
   widget.dataset.stage = stage;
-  label.textContent = text;
-  fill.style.width = (percent ?? 0) + "%";
+  if (stage === "listening") {
+    timeEl.textContent = text;
+  } else if (stage === "transcribing" || stage === "refining") {
+    const refining = stage === "refining";
+    stageEl.textContent = refining ? "✦ " + text : text;
+    pctEl.textContent = percent == null ? "" : percent + "%";
+    fill.style.width = (refining ? 100 : percent ?? 100) + "%";
+    refineFill.style.width = (refining ? percent ?? 0 : 0) + "%";
+  } else {
+    label.textContent = text;
+  }
 }
 
+// Louder in the middle of a word, like real speech on the Ember waveform.
 function setMeter(active) {
-  meterBars.forEach((bar) => {
-    bar.style.height = active ? 3 + Math.round(Math.random() * 11) + "px" : "3px";
+  const mid = (waveBars.length - 1) / 2;
+  waveBars.forEach((bar, i) => {
+    const shape = 1 - Math.abs(i - mid) / (mid + 4);
+    bar.style.height = active ? 3 + Math.round(Math.random() * 17 * shape) + "px" : "3px";
   });
 }
 
@@ -204,7 +222,7 @@ async function progress(stage, name, ms) {
     await waitVisible();
     const t = Math.min(1, (performance.now() - start) / ms);
     const pct = Math.round(t * 100);
-    setStage(stage, `${name} ${pct}%`, pct);
+    setStage(stage, name, pct);
     if (t >= 1) return;
     await sleep(40);
   }
@@ -215,6 +233,8 @@ async function playScene(scene) {
   title.textContent = scene.title;
   body.innerHTML = scene.body(renderTyped(scene.output, 0, true));
   spoken.innerHTML = "&nbsp;";
+  // Modes that never use the LLM get one full-width Transcribing bar.
+  widget.toggleAttribute("data-one-stage", !scene.refine);
   setStage("ready", "Ready", 0);
   await sleep(700);
   if (scene.waiting) {
@@ -230,7 +250,7 @@ async function playScene(scene) {
   for (let i = 1; i <= words.length; i++) {
     await waitVisible();
     const secs = Math.floor((performance.now() - started) / 1000);
-    setStage("listening", `Listening 0:0${Math.min(secs, 9)}`, 0);
+    setStage("listening", `0:0${Math.min(secs, 9)}`);
     setMeter(true);
     spoken.textContent = "“" + words.slice(0, i).join(" ") + (i === words.length ? "”" : "");
     await sleep(170 + Math.random() * 120);
@@ -242,7 +262,7 @@ async function playScene(scene) {
   if (scene.refine) {
     await progress("refining", "Refining", 900);
   } else {
-    setStage("transcribing", scene.skipNote, 100);
+    setStage("transcribing", scene.skipNote, null);
     await sleep(500);
   }
 
