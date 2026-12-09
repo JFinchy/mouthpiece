@@ -348,6 +348,11 @@ built yet.
   speak, then what was pasted) and Detailed. Switch from Settings
   (visual picker), the widget's hover menu (Style), or the menu bar
   icon's "Widget style" submenu; all three stay in sync.
+- **Drag the widget from anywhere** (`src/widgetDrag.ts`) — every part
+  of the widget that isn't a control moves it, padding and gaps included.
+  Press on a button and move more than 4 px and it drags instead of
+  clicking; a press that stays put is still a click. Fields you type in
+  never drag, and the Notch stays docked under the menu bar.
 
 - **Three widget display modes** — Minimal (icon-only recording button),
   Compact (the default status pill), and Detailed (a larger panel with a

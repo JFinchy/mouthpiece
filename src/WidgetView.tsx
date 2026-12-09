@@ -19,6 +19,7 @@ import {
   type WaveformEngineId,
 } from "./waveformConfig";
 import { WaveformMeter, type AudioBands } from "./components/WaveformMeter";
+import { handleWidgetMouseDown } from "./widgetDrag";
 
 type Phase = "idle" | "recording" | "transcribing" | "refining";
 type WidgetMode = "minimal" | "compact" | "detailed" | "pill" | "notch" | "caption" | "stacked";
@@ -427,7 +428,6 @@ function StageProgress({
   refineExpected = true,
   label: labelOverride,
   title,
-  onMouseDown,
   onSkip,
 }: {
   stage: Stage;
@@ -436,7 +436,6 @@ function StageProgress({
   refineExpected?: boolean;
   label?: string;
   title?: string;
-  onMouseDown: (e: React.MouseEvent) => void;
   /// Refining only: clicking pastes the unrefined text now.
   onSkip?: () => void;
 }) {
@@ -450,8 +449,8 @@ function StageProgress({
       className={`dw-stage-enter flex min-w-0 flex-1 flex-col gap-1.5 ${
         onSkip ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"
       }`}
-      onMouseDown={onSkip ? undefined : onMouseDown}
       onClick={onSkip}
+      data-drag={onSkip ? "control" : undefined}
       title={title}
       role="progressbar"
       aria-label={label}
@@ -1509,14 +1508,17 @@ function WidgetView() {
     invoke("set_next_mode_override", { modeName: nextValue }).catch(actionFailed("set the next mode"));
   }
 
-  function startDrag(e: React.MouseEvent) {
-    if (e.buttons === 1) {
-      clearFlyoutTimers();
-      setFlyoutHovered(false);
-      getCurrentWindow()
-        .startDragging()
-        .catch((err) => console.error("startDragging failed:", err));
-    }
+  function beginDrag() {
+    clearFlyoutTimers();
+    setFlyoutHovered(false);
+    getCurrentWindow()
+      .startDragging()
+      .catch((err) => console.error("startDragging failed:", err));
+  }
+  // On each style's outermost element (not the Notch, which stays under
+  // the menu bar): the whole widget drags, see `widgetDrag.ts`.
+  function dragFromWidget(e: React.MouseEvent) {
+    handleWidgetMouseDown(e.nativeEvent, beginDrag);
   }
 
   const busy = phase === "transcribing" || phase === "refining";
@@ -2284,7 +2286,7 @@ function WidgetView() {
         onMouseLeave={handleFlyoutMouseLeave}
         data-phase={widgetPhase}
         className="dw-widget group flex h-screen w-screen cursor-grab items-center gap-2 overflow-hidden rounded-full px-3 text-neutral-content active:cursor-grabbing"
-        onMouseDown={startDrag}
+        onMouseDownCapture={dragFromWidget}
         title={fullStatus ?? undefined}
       >
         <span className="dw-small-record">{recordButton}</span>
@@ -2470,7 +2472,8 @@ function WidgetView() {
       <main
         onContextMenu={openMenu}
         data-phase={widgetPhase}
-        className="dw-widget flex h-screen flex-col gap-1.5 overflow-hidden rounded-2xl p-2.5 text-neutral-content"
+        className="dw-widget flex h-screen cursor-grab flex-col gap-1.5 overflow-hidden rounded-2xl p-2.5 text-neutral-content active:cursor-grabbing"
+        onMouseDownCapture={dragFromWidget}
         onMouseEnter={handleFlyoutMouseEnter}
         onMouseLeave={handleFlyoutMouseLeave}
       >
@@ -2478,7 +2481,6 @@ function WidgetView() {
           {recordButton}
           <div
             className={`flex min-w-0 flex-1 items-center gap-2 ${showProgress ? "min-h-6" : "h-6 cursor-grab active:cursor-grabbing"}`}
-            onMouseDown={showProgress ? undefined : startDrag}
           >
             {isPaused ? (
               <span className="shrink-0 text-xs text-warning">Paused</span>
@@ -2502,7 +2504,7 @@ function WidgetView() {
                 refineExpected={refineExpected}
                 label={activeStage!.label}
                 title={stageTitle}
-                onMouseDown={startDrag}
+               
                 onSkip={activeStage!.stage === "refine" ? pasteAsIs : undefined}
               />
             ) : showSetup ? (
@@ -2544,7 +2546,7 @@ function WidgetView() {
         ) : (
           <p
             className={`dw-caption-text text-sm leading-snug ${flyoutOpen ? "line-clamp-2 shrink-0" : "line-clamp-3 flex-1"}`}
-            onMouseDown={startDrag}
+           
           >
             {body}
           </p>
@@ -2562,7 +2564,7 @@ function WidgetView() {
         onMouseLeave={handleFlyoutMouseLeave}
         data-phase={widgetPhase}
         className="dw-widget relative flex h-screen w-screen cursor-grab items-center justify-center overflow-hidden rounded-full active:cursor-grabbing"
-        onMouseDown={startDrag}
+        onMouseDownCapture={dragFromWidget}
       >
         {recordButton}
         {activeStage?.percent != null && <ProgressRing stage={activeStage.stage} percent={activeStage.percent} />}
@@ -2575,7 +2577,8 @@ function WidgetView() {
       <main
         onContextMenu={openMenu}
         data-phase={widgetPhase}
-        className="dw-widget flex h-screen flex-col gap-1.5 overflow-hidden rounded-2xl p-2.5 text-neutral-content"
+        className="dw-widget flex h-screen cursor-grab flex-col gap-1.5 overflow-hidden rounded-2xl p-2.5 text-neutral-content active:cursor-grabbing"
+        onMouseDownCapture={dragFromWidget}
         onMouseEnter={handleFlyoutMouseEnter}
         onMouseLeave={handleFlyoutMouseLeave}
       >
@@ -2586,13 +2589,13 @@ function WidgetView() {
           ) : phase === "recording" && micSilent ? (
             <span
               className="flex-1 cursor-grab truncate text-sm text-warning active:cursor-grabbing"
-              onMouseDown={startDrag}
+             
               title={micSilent}
             >
               No sound
             </span>
           ) : phase === "recording" ? (
-            <div className="flex h-6 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing" onMouseDown={startDrag}>
+            <div className="flex h-6 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing">
               {agentQuestionLine ?? (
                 <LevelMeter
                   store={levelStore}
@@ -2616,7 +2619,7 @@ function WidgetView() {
               refineExpected={refineExpected}
               label={activeStage!.label}
               title={stageTitle}
-              onMouseDown={startDrag}
+             
               onSkip={activeStage!.stage === "refine" ? pasteAsIs : undefined}
             />
           ) : showSetup ? (
@@ -2628,13 +2631,13 @@ function WidgetView() {
           ) : agentPill ? (
             agentPill
           ) : justPasted ? (
-            <div className="flex-1 cursor-grab active:cursor-grabbing" onMouseDown={startDrag}>
+            <div className="flex-1 cursor-grab active:cursor-grabbing">
               <PastedBadge />
             </div>
           ) : (
             <span
               className="flex-1 cursor-grab truncate text-sm font-medium active:cursor-grabbing"
-              onMouseDown={startDrag}
+             
             >
               {idleLabel}
             </span>
@@ -2707,9 +2710,10 @@ function WidgetView() {
     <main
       onContextMenu={openMenu}
       data-phase={widgetPhase}
-      className={`dw-widget flex h-screen flex-col gap-1 overflow-hidden rounded-2xl px-2.5 py-2 text-neutral-content ${
+      className={`dw-widget flex h-screen cursor-grab flex-col gap-1 overflow-hidden rounded-2xl px-2.5 py-2 text-neutral-content active:cursor-grabbing ${
         flyoutOpen ? "justify-start" : "justify-center"
       }`}
+      onMouseDownCapture={dragFromWidget}
       onMouseEnter={handleFlyoutMouseEnter}
       onMouseLeave={handleFlyoutMouseLeave}
     >
@@ -2720,13 +2724,13 @@ function WidgetView() {
         ) : phase === "recording" && micSilent ? (
           <span
             className="flex-1 cursor-grab truncate text-sm text-warning active:cursor-grabbing"
-            onMouseDown={startDrag}
+           
             title={micSilent}
           >
             No sound
           </span>
         ) : phase === "recording" ? (
-          <div className="flex h-6 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing" onMouseDown={startDrag}>
+          <div className="flex h-6 flex-1 cursor-grab items-center gap-2 active:cursor-grabbing">
             {agentQuestionLine ?? (
               <LevelMeter
                 store={levelStore}
@@ -2750,7 +2754,7 @@ function WidgetView() {
             refineExpected={refineExpected}
             label={activeStage!.label}
             title={stageTitle}
-            onMouseDown={startDrag}
+           
             onSkip={activeStage!.stage === "refine" ? pasteAsIs : undefined}
           />
         ) : showSetup ? (
@@ -2762,7 +2766,7 @@ function WidgetView() {
         ) : agentPill ? (
           agentPill
         ) : justPasted ? (
-          <div className="flex-1 cursor-grab active:cursor-grabbing" onMouseDown={startDrag}>
+          <div className="flex-1 cursor-grab active:cursor-grabbing">
             <PastedBadge />
           </div>
         ) : (
@@ -2771,7 +2775,7 @@ function WidgetView() {
             className={`flex-1 cursor-grab active:cursor-grabbing ${
               flashing && isError ? "py-0.5" : "truncate text-sm"
             } ${!flashing && phase === "idle" && warning ? "text-warning" : flashing && isError ? "" : "opacity-75"}`}
-            onMouseDown={startDrag}
+           
             title={flashing ? (message ?? undefined) : phase === "idle" ? warning?.full : undefined}
           >
             {flashing && isError ? (

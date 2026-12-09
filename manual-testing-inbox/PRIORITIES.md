@@ -23,6 +23,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Drag the widget from anywhere, buttons included, without breaking clicks - see `widget-drag.md`
 - [ ] Compare mode: Superwhisper and Wispr Flow run alongside, three results saved - see `compare-mode.md`
 - [ ] Jargon flash cards (deck, quiz, explain aloud) - see `jargon.md`
 - [ ] AI and Git terms spelled right - see `ai-names.md`
