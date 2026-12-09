@@ -124,6 +124,21 @@ fn dictation_from_real_audio() {
     std::fs::create_dir_all(&dir).unwrap();
     let engine = WhisperEngine::new("e2e".into(), model.clone());
     engine.ensure_loaded().expect("model failed to load");
+    // The prompt a fresh install uses: the AI and Git pack plus the Jargon
+    // starter deck's terms. DW_E2E_BARE=1 measures Whisper without them.
+    let bare = std::env::var_os("DW_E2E_BARE").is_some();
+    if !bare {
+        engine.set_pack_terms(crate::ai_terms::prompt_terms(true));
+        engine.set_jargon_terms(crate::jargon::starter_prompt_terms());
+    }
+    println!(
+        "prompt: {}",
+        if bare {
+            "bare"
+        } else {
+            "AI pack + Jargon starter terms"
+        }
+    );
 
     let mut failures = Vec::new();
     let mut total_wer = 0.0;

@@ -345,6 +345,13 @@ fn unusual(word: &str) -> bool {
 /// The deck's share of Whisper's prompt: terms with unusual spellings,
 /// the newest cards first (the ones being learned now), at most
 /// `PROMPT_SLOT`.
+/// What a fresh install's starter deck adds to Whisper's prompt, for the
+/// real-speech tests.
+#[cfg(test)]
+pub(crate) fn starter_prompt_terms() -> Vec<String> {
+    prompt_terms_of(&starter_deck().cards)
+}
+
 fn prompt_terms_of(cards: &[Card]) -> Vec<String> {
     let mut sorted: Vec<&Card> = cards.iter().collect();
     sorted.sort_by_key(|c| std::cmp::Reverse(c.added));
