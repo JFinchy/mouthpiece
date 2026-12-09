@@ -66,6 +66,12 @@ two of them close), and the transcript stays under 15% WER.
 models, point it at another file:
 `DW_E2E_MODEL=/path/to/ggml-small.en-q5_1.bin bun run test:audio`.
 
+`apple_speech_versus_whisper` runs the same phrases (plus AI names and
+one-word replies) through Apple Speech and Whisper, both via
+`WhisperEngine` and the pipeline, and prints a side-by-side WER and
+latency table. It downloads Apple's model the first time, and passes
+without checking anything on a Mac older than macOS 26.
+
 `live_drafts_show_words_before_the_phrase_ends` streams a long sentence
 with no pause and checks that draft text (the quick pass,
 `WhisperEngine::transcribe_preview`) shows up seconds before the phrase is

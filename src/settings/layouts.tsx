@@ -59,7 +59,7 @@ export const FOOTER_NAV: { id: PageId; label: string; icon: () => ReactElement }
 
 export const PAGE_TITLE: Record<PageId, string> = {
   dictation: "Dictation",
-  voice: "Voice — Whisper model & isolation",
+  voice: "Voice — Speech model & isolation",
   vocabulary: "Vocabulary",
   jargon: "Jargon — flash cards for terms and phrases",
   modes: "Modes — app-aware formatting rules",
@@ -268,7 +268,7 @@ export const CHAIN: { id: NodeId; stage: string; label: string; icon: () => Reac
 
 export const NODE_DRAWER_TITLE: Record<NodeId, string> = {
   input: "Input — microphone & shortcut",
-  recognition: "Recognition — Whisper model, voice isolation, vocabulary",
+  recognition: "Recognition — Speech model, voice isolation, vocabulary",
   mode: "Mode — app-aware formatting rules",
   refinement: "Refinement — local LLM (Ollama)",
   output: "Output — delivery, webhook, history, meetings & insights",

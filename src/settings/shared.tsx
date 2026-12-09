@@ -6,6 +6,8 @@ export type ModelStatus = {
   size_mb: number;
   downloaded: boolean;
   active: boolean;
+  /// macOS downloads and stores it (Apple Speech), so it has no size.
+  system?: boolean;
 };
 
 export type Behavior = "plain" | "casual" | "cli";

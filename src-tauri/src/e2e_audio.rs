@@ -983,3 +983,147 @@ fn ai_names_come_out_right() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(missed.is_empty(), "missed: {missed:#?}");
 }
+
+/// Apple Speech (macOS's on-device model, `apple_speech.rs`) against
+/// Whisper on the same recordings, both through `WhisperEngine` and the
+/// pipeline, with the production prompt. Prints a side-by-side table; fails
+/// only if Apple errors, drops a short phrase, or is far off overall.
+/// Skipped (passes) on a Mac without it; downloads the model if needed.
+#[test]
+#[ignore = "needs macOS 26 with Apple's speech model; run with `bun run test:audio`"]
+fn apple_speech_versus_whisper() {
+    use crate::apple_speech::{self, Status};
+    match apple_speech::status() {
+        Status::Ready => {}
+        Status::NotDownloaded | Status::Downloading => {
+            println!("downloading Apple's speech model…");
+            apple_speech::install(|_| {}).expect("Apple Speech install failed");
+        }
+        status => {
+            println!("skipped: Apple Speech is {status:?} on this Mac");
+            return;
+        }
+    }
+    let model = model_path();
+    assert!(model.exists(), "no Whisper model at {}", model.display());
+    let engine = WhisperEngine::new("whisper".into(), model);
+    engine.ensure_loaded().unwrap();
+    engine.set_pack_terms(crate::ai_terms::prompt_terms(true));
+    engine.set_jargon_terms(crate::jargon::starter_prompt_terms());
+    let apple = Some((apple_speech::ID.to_string(), PathBuf::new()));
+
+    let audio_cases: Vec<AudioCase> =
+        serde_json::from_str(include_str!("../tests/fixtures/audio_cases.json")).unwrap();
+    // (name, spoken, expected delivered text, mode)
+    let mut cases: Vec<(String, String, String, String)> = audio_cases
+        .into_iter()
+        .map(|c| (c.name, c.say, c.expect, c.mode))
+        .collect();
+    for (i, s) in [
+        "We moved from Claude Opus to Claude Sonnet and then tried Gemini.",
+        "We run Qwen and DeepSeek locally through Ollama and LM Studio.",
+        "OpenRouter routes to Anthropic, OpenAI and Mistral.",
+        "Fine-tune with LoRA on Hugging Face, then serve it with vLLM.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        cases.push((
+            format!("ai names {i}"),
+            s.to_string(),
+            s.to_string(),
+            "plain".into(),
+        ));
+    }
+    let short = ["Thanks.", "Send it.", "Okay."];
+    for s in short {
+        cases.push((format!("short {s}"), s.into(), s.into(), "plain".into()));
+    }
+
+    let dir = std::env::temp_dir().join(format!("dw-apple-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let deliver = |raw: &str, mode: &str| {
+        let settings = ResolvedSettings {
+            mode: match mode {
+                "cli" => Behavior::Cli,
+                "casual" => Behavior::Casual,
+                _ => Behavior::Plain,
+            },
+            stt_model: None,
+            llm_refinement: LlmRefinement::Off,
+            custom_instructions: None,
+            structure_long_prompts: false,
+        };
+        let cleaned = crate::stt::strip_non_speech(raw);
+        pipeline::format(
+            cleaned,
+            &AppConfig::default(),
+            &settings,
+            &NoLlm,
+            &mut |_| {},
+        )
+        .text
+    };
+
+    let mut problems = Vec::new();
+    let (mut whisper_wer, mut apple_wer) = (0.0, 0.0);
+    let (mut whisper_ms, mut apple_ms) = (0u128, 0u128);
+    println!(
+        "\n{:<26} {:>7} {:>7} {:>6} {:>6}",
+        "case", "whisper", "apple", "w ms", "a ms"
+    );
+    for (name, say, expect, mode) in &cases {
+        let wav = dir.join(format!("{}.wav", name.replace([' ', '.'], "_")));
+        speak(say, &wav).unwrap();
+        let samples = crate::stt::load_samples_16k_mono(&wav).unwrap();
+
+        let started = Instant::now();
+        let w_raw = engine.transcribe_samples(&samples, None).unwrap();
+        let w_ms = started.elapsed().as_millis();
+
+        let ticks = std::sync::Mutex::new(Vec::new());
+        let started = Instant::now();
+        let a_raw = match engine.transcribe_samples_with_progress(&samples, apple.clone(), &|p| {
+            ticks.lock().unwrap().push(p)
+        }) {
+            Ok(text) => text,
+            Err(err) => {
+                problems.push(format!("{name}: {err}"));
+                continue;
+            }
+        };
+        let a_ms = started.elapsed().as_millis();
+        let ticks = ticks.into_inner().unwrap();
+        if !ticks.windows(2).all(|w| w[0] < w[1]) || ticks.last().is_some_and(|&p| p >= 100) {
+            problems.push(format!("{name}: progress {ticks:?}"));
+        }
+
+        let (w_out, a_out) = (deliver(&w_raw, mode), deliver(&a_raw, mode));
+        let (w, a) = (wer(expect, &w_out), wer(expect, &a_out));
+        whisper_wer += w;
+        apple_wer += a;
+        whisper_ms += w_ms;
+        apple_ms += a_ms;
+        println!("{name:<26} {w:>7.3} {a:>7.3} {w_ms:>6} {a_ms:>6}");
+        println!("    whisper {w_out:?}\n    apple   {a_out:?}");
+        if name.starts_with("short") && a_out.trim().is_empty() {
+            problems.push(format!("{name}: Apple heard nothing"));
+        }
+    }
+    let n = cases.len() as f64;
+    println!(
+        "\nmean WER whisper {:.3}, apple {:.3}; mean ms whisper {}, apple {} over {} cases\n",
+        whisper_wer / n,
+        apple_wer / n,
+        whisper_ms / cases.len() as u128,
+        apple_ms / cases.len() as u128,
+        cases.len()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert!(
+        apple_wer / n < 0.3,
+        "Apple's mean WER {:.3} is far off",
+        apple_wer / n
+    );
+}

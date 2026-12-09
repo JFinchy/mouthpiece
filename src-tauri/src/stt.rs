@@ -195,6 +195,14 @@ impl WhisperEngine {
     }
 
     fn ensure_context_for(&self, id: &str) -> Result<(), String> {
+        // macOS loads and keeps its own model; just check it's there (which
+        // also caches the answer, off the main thread, at warm-up).
+        if id == crate::apple_speech::ID {
+            return match crate::apple_speech::status() {
+                crate::apple_speech::Status::Ready => Ok(()),
+                status => Err(format!("Apple Speech isn't ready ({status:?})")),
+            };
+        }
         {
             let mut contexts = self.contexts.lock().unwrap();
             if let Some(loaded) = contexts.get_mut(id) {
@@ -337,11 +345,6 @@ impl WhisperEngine {
                 .collect::<Vec<_>>(),
             &self.vocabulary.lock().unwrap(),
         );
-        let vocab_prompt = build_prompt(std::slice::from_ref(&terms), context);
-
-        let contexts = self.contexts.lock().unwrap();
-        let ctx = &contexts.get(&model_id).unwrap().context;
-
         let audio_s = samples.len() as f32 / 16_000.0;
         let speed = self
             .speed_ms_per_audio_s
@@ -352,6 +355,26 @@ impl WhisperEngine {
             .unwrap_or(DEFAULT_SPEED_MS_PER_AUDIO_S);
         let expected_ms = TRANSCRIBE_OVERHEAD_MS + speed * audio_s;
         let started = Instant::now();
+
+        if model_id == crate::apple_speech::ID {
+            // The names in Whisper's prompt, reversed so the user's own
+            // vocabulary (last there, since Whisper keeps a prompt's end)
+            // comes first and survives Apple's cap.
+            let mut terms: Vec<String> = terms.split(", ").map(String::from).collect();
+            terms.reverse();
+            let text = with_progress(started, expected_ms, &|| 0, on_progress, || {
+                crate::apple_speech::transcribe(samples, &terms)
+            })?;
+            if !quick {
+                self.learn_speed(&model_id, audio_s, started);
+            }
+            return Ok(text);
+        }
+
+        let vocab_prompt = build_prompt(std::slice::from_ref(&terms), context);
+
+        let contexts = self.contexts.lock().unwrap();
+        let ctx = &contexts.get(&model_id).unwrap().context;
 
         let mut state = ctx.create_state().map_err(|e| e.to_string())?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
@@ -374,24 +397,12 @@ impl WhisperEngine {
             });
         }
 
-        let done = std::sync::atomic::AtomicBool::new(false);
-        let result = std::thread::scope(|scope| {
-            scope.spawn(|| {
-                let mut last = None;
-                while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                    let estimate =
-                        estimated_percent(started.elapsed().as_millis() as f32, expected_ms);
-                    let real = WHISPER_PROGRESS
-                        .load(std::sync::atomic::Ordering::Relaxed)
-                        .clamp(0, 99) as u8;
-                    let percent = estimate.max(real);
-                    if last != Some(percent) {
-                        on_progress(percent);
-                        last = Some(percent);
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(60));
-                }
-            });
+        let real = || {
+            WHISPER_PROGRESS
+                .load(std::sync::atomic::Ordering::Relaxed)
+                .clamp(0, 99) as u8
+        };
+        let result = with_progress(started, expected_ms, &real, on_progress, || {
             // Drafts stay unpadded: they're redone anyway, and the quick
             // pass's speed depends on the clip's length.
             let audio = if quick {
@@ -399,23 +410,13 @@ impl WhisperEngine {
             } else {
                 pad_short_clip(samples)
             };
-            let result = state.full(params, &audio);
-            done.store(true, std::sync::atomic::Ordering::Relaxed);
-            result
+            state.full(params, &audio)
         });
         result.map_err(|e| format!("whisper inference failed: {e}"))?;
 
-        // Learn this model's speed on this Mac (short clips are dominated by
-        // fixed overhead and would skew it; quick passes aren't comparable).
-        if audio_s >= 1.0 && !quick {
-            let measured =
-                (started.elapsed().as_millis() as f32 - TRANSCRIBE_OVERHEAD_MS).max(0.0) / audio_s;
-            let mut speeds = self.speed_ms_per_audio_s.lock().unwrap();
-            let current = speeds.get(&model_id).copied();
-            speeds.insert(
-                model_id.clone(),
-                current.map_or(measured, |c| c * 0.7 + measured * 0.3),
-            );
+        // Quick passes aren't comparable.
+        if !quick {
+            self.learn_speed(&model_id, audio_s, started);
         }
 
         let num_segments = state.full_n_segments().map_err(|e| e.to_string())?;
@@ -426,6 +427,52 @@ impl WhisperEngine {
 
         Ok(transcript.trim().to_string())
     }
+
+    /// Learns this model's speed on this Mac from a transcription that
+    /// began at `started` (short clips are dominated by fixed overhead and
+    /// would skew it).
+    fn learn_speed(&self, model_id: &str, audio_s: f32, started: Instant) {
+        if audio_s < 1.0 {
+            return;
+        }
+        let measured =
+            (started.elapsed().as_millis() as f32 - TRANSCRIBE_OVERHEAD_MS).max(0.0) / audio_s;
+        let mut speeds = self.speed_ms_per_audio_s.lock().unwrap();
+        let current = speeds.get(model_id).copied();
+        speeds.insert(
+            model_id.to_string(),
+            current.map_or(measured, |c| c * 0.7 + measured * 0.3),
+        );
+    }
+}
+
+/// Runs `work`, reporting progress (each value once) from the time-based
+/// estimate or the engine's own `real` progress, whichever is further.
+fn with_progress<T>(
+    started: Instant,
+    expected_ms: f32,
+    real: &(dyn Fn() -> u8 + Sync),
+    on_progress: &(dyn Fn(u8) + Sync),
+    work: impl FnOnce() -> T,
+) -> T {
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut last = None;
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                let estimate = estimated_percent(started.elapsed().as_millis() as f32, expected_ms);
+                let percent = estimate.max(real());
+                if last != Some(percent) {
+                    on_progress(percent);
+                    last = Some(percent);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(60));
+            }
+        });
+        let result = work();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        result
+    })
 }
 
 /// Encoder context for a clip of `samples` (16 kHz): Whisper's 1500 frames

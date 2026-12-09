@@ -162,6 +162,7 @@ function initialState(scenario: Scenario) {
       { id: "tiny.en", label: "Tiny (English) — fastest, least accurate", size_mb: 32, downloaded: false, active: false },
       { id: "base.en", label: "Base (English) — balanced", size_mb: 57, downloaded: true, active: true },
       { id: "small.en", label: "Small (English) — more accurate, slower", size_mb: 190, downloaded: false, active: false },
+      { id: "apple", label: "Apple Speech — built into macOS, fastest", size_mb: 0, downloaded: false, active: false, system: true },
     ],
     history: [
       { timestamp_ms: Date.now() - 60_000, text: "Look at @recording.rs and fix the crash", app_name: "Terminal", mode: "Cli", summary: null },

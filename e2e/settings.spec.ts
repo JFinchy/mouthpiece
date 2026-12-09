@@ -4,7 +4,7 @@ test.use({ viewport: { width: 880, height: 720 } });
 
 const PAGES = [
   ["Dictation", "Dictation"],
-  ["Voice", "Voice — Whisper model & isolation"],
+  ["Voice", "Voice — Speech model & isolation"],
   ["Vocabulary", "Vocabulary"],
   ["Jargon", "Jargon — flash cards for terms and phrases"],
   ["Modes", "Modes — app-aware formatting rules"],
@@ -60,7 +60,7 @@ test.describe("settings", () => {
     await expect(panel.getByTestId("readiness-paste")).toHaveCount(0);
 
     await panel.getByRole("button", { name: "Choose a model" }).click();
-    await expect(page.locator(".dw-page-title")).toHaveText("Voice — Whisper model & isolation");
+    await expect(page.locator(".dw-page-title")).toHaveText("Voice — Speech model & isolation");
   });
 
   test("the Accessibility fix opens System Settings", async ({ page, consoleErrors: _ }) => {
