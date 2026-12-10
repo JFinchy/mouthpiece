@@ -9,14 +9,16 @@ export type EnrollmentStatus = {
   enrolled_at_ms: number | null;
 };
 
-/// Qualitative speed/accuracy positioning for the local Whisper catalog —
-/// same tradeoff each model's `label` already states in words (see
+/// Qualitative speed/accuracy positioning for the speech models — same
+/// tradeoff each model's `label` already states in words (see
 /// `models.rs::CATALOG`), just rendered as bars too so it scans at a
-/// glance. Not measured benchmark numbers, same as the existing text.
+/// glance. Apple's is placed from `e2e_audio::apple_speech_versus_whisper`:
+/// faster than Base, a little less accurate on developer terms.
 export const MODEL_STATS: Record<string, { speed: number; accuracy: number }> = {
   "tiny.en": { speed: 1, accuracy: 0.55 },
   "base.en": { speed: 0.7, accuracy: 0.75 },
   "small.en": { speed: 0.4, accuracy: 0.95 },
+  apple: { speed: 1, accuracy: 0.7 },
 };
 
 export function StatBar({ label, value }: { label: string; value: number }) {
@@ -125,7 +127,7 @@ export function ModelsSection() {
 
   return (
     <div className="rounded-lg border border-base-content/10 bg-base-100 p-4">
-      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide opacity-60">Whisper model</h3>
+      <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide opacity-60">Speech model</h3>
       <ul className="flex flex-col gap-2">
         {models.map((m) => {
           const stats = MODEL_STATS[m.id];
@@ -148,7 +150,7 @@ export function ModelsSection() {
                 )}
               </div>
               <div className="mt-1.5 flex items-center gap-4">
-                <span className="opacity-50">{m.size_mb}MB</span>
+                <span className="opacity-50">{m.system ? "Managed by macOS" : `${m.size_mb}MB`}</span>
                 {stats && (
                   <>
                     <StatBar label="Speed" value={stats.speed} />
@@ -156,6 +158,12 @@ export function ModelsSection() {
                   </>
                 )}
               </div>
+              {m.system && (
+                <p className="mt-1.5 opacity-60">
+                  macOS's own on-device recognizer. It ignores your vocabulary list, so uncommon names come out
+                  less reliably than with Whisper.
+                </p>
+              )}
             </li>
           );
         })}

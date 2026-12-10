@@ -23,6 +23,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Apple Speech: macOS's on-device model as a speech model choice - see `apple-speech.md`
 - [ ] Drag the widget from anywhere, buttons included, without breaking clicks - see `widget-drag.md`
 - [ ] Compare mode: Superwhisper and Wispr Flow run alongside, three results saved - see `compare-mode.md`
 - [ ] Jargon flash cards (deck, quiz, explain aloud) - see `jargon.md`

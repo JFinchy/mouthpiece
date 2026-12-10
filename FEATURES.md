@@ -18,6 +18,16 @@ built yet.
 - **Local speech-to-text** via whisper.cpp with Metal acceleration.
   Tiny/Base/Small (English) models selectable and downloadable from
   Settings, with per-model download progress.
+- **Apple Speech** (2026-12-09): on macOS 26 and later, macOS's own
+  on-device recognizer (SpeechAnalyzer with SpeechTranscriber) is listed
+  with the Whisper models in Settings → Voice and in each mode's model
+  picker. macOS downloads and manages the model ("Download" asks it to);
+  audio stays on the Mac. About a quarter faster than Base on short
+  dictations and better on one-word replies, but it ignores the vocabulary
+  list, so uncommon names rely on the pipeline's corrections (see
+  `e2e_audio::apple_speech_versus_whisper`). A Swift bridge
+  (`src-tauri/swift/AppleSpeech.swift`, compiled by build.rs) wraps the
+  Swift-only API; on older macOS the option isn't shown.
 - **Per-mode model switching** without a reload penalty — `WhisperEngine`
   keeps a small LRU pool (up to 3) of warm-loaded contexts, so a mode rule
   pinned to a different model doesn't repay the multi-second Metal shader

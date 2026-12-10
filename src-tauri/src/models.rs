@@ -2,6 +2,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::apple_speech;
 use crate::config;
 use crate::recording::RecordingState;
 
@@ -57,6 +58,9 @@ pub const CATALOG: &[ModelInfo] = &[
 
 /// Short display name ("Base (English)") for readiness messages.
 pub fn label_for(id: &str) -> String {
+    if id == apple_speech::ID {
+        return "Apple Speech".to_string();
+    }
     find(id).map_or_else(
         || id.to_string(),
         |m| m.label.split(" — ").next().unwrap_or(m.label).to_string(),
@@ -82,6 +86,9 @@ fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 pub fn model_path(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    if id == apple_speech::ID {
+        return Err("Apple's speech model is managed by macOS".to_string());
+    }
     let info = find(id).ok_or_else(|| format!("unknown model: {id}"))?;
     Ok(models_dir(app)?.join(info.filename))
 }
@@ -97,7 +104,12 @@ fn dev_fallback_path(id: &str) -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
+/// Where model `id` is on disk, if it's been downloaded. Apple's model has
+/// no path of its own: an empty one stands for "installed".
 pub fn resolve_model_path(app: &AppHandle, id: &str) -> Option<PathBuf> {
+    if id == apple_speech::ID {
+        return (apple_speech::status() == apple_speech::Status::Ready).then(PathBuf::new);
+    }
     if let Ok(primary) = model_path(app, id) {
         if primary.exists() {
             return Some(primary);
@@ -113,12 +125,15 @@ pub struct ModelStatus {
     pub size_mb: u32,
     pub downloaded: bool,
     pub active: bool,
+    /// macOS downloads and stores it (Apple Speech), so it has no size.
+    pub system: bool,
 }
 
-#[tauri::command]
+// Async: asking macOS about its speech model blocks.
+#[tauri::command(async)]
 pub fn list_models(app: AppHandle, state: State<RecordingState>) -> Vec<ModelStatus> {
     let active = state.whisper.active_model_id();
-    CATALOG
+    let mut models: Vec<ModelStatus> = CATALOG
         .iter()
         .map(|m| ModelStatus {
             id: m.id.to_string(),
@@ -126,12 +141,50 @@ pub fn list_models(app: AppHandle, state: State<RecordingState>) -> Vec<ModelSta
             size_mb: m.size_mb,
             downloaded: resolve_model_path(&app, m.id).is_some(),
             active: m.id == active,
+            system: false,
         })
-        .collect()
+        .collect();
+    let apple = apple_speech::status();
+    if apple.offered() || active == apple_speech::ID {
+        models.push(ModelStatus {
+            id: apple_speech::ID.to_string(),
+            label: "Apple Speech — built into macOS, fastest".to_string(),
+            size_mb: 0,
+            downloaded: apple == apple_speech::Status::Ready,
+            active: active == apple_speech::ID,
+            system: true,
+        });
+    }
+    models
 }
 
 #[tauri::command]
 pub fn download_model(app: AppHandle, id: String) -> Result<(), String> {
+    if id == apple_speech::ID {
+        std::thread::spawn(move || {
+            let progress_app = app.clone();
+            let result = apple_speech::install(move |percent| {
+                let _ = progress_app.emit(
+                    "model-download-progress",
+                    serde_json::json!({ "id": apple_speech::ID, "percent": percent }),
+                );
+            });
+            match result {
+                Ok(()) => {
+                    crate::applog!("models: Apple Speech installed");
+                    let _ = app.emit("model-download-complete", apple_speech::ID);
+                }
+                Err(err) => {
+                    crate::applog!("models: Apple Speech install failed: {err}");
+                    let _ = app.emit(
+                        "model-download-error",
+                        serde_json::json!({ "id": apple_speech::ID, "error": err }),
+                    );
+                }
+            }
+        });
+        return Ok(());
+    }
     let info = find(&id).ok_or_else(|| format!("unknown model: {id}"))?;
     let dest = model_path(&app, &id)?;
     if dest.exists() {
@@ -236,7 +289,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn set_active_model(
     app: AppHandle,
     id: String,

@@ -2,6 +2,7 @@ mod agents;
 mod ai_terms;
 mod ambient;
 mod app_detect;
+mod apple_speech;
 mod attachments;
 mod audio;
 mod backtrack;
