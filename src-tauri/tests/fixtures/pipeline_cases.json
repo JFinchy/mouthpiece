@@ -66,6 +66,18 @@
     "expect": "Book it for Tuesday."
   },
   {
+    "name": "backtrack with the pause heard as a full stop",
+    "input": "Send the invite to Bob. Actually Alice.",
+    "mode": "plain",
+    "expect": "Send the invite to Alice."
+  },
+  {
+    "name": "a new sentence opening with actually stays",
+    "input": "The build passed. Actually, the tests are flaky.",
+    "mode": "plain",
+    "expect": "The build passed. Actually, the tests are flaky."
+  },
+  {
     "name": "hedging actually without a correction stays",
     "input": "I actually enjoyed the movie.",
     "mode": "plain",

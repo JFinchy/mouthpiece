@@ -28,6 +28,20 @@ built yet.
   `e2e_audio::apple_speech_versus_whisper`). A Swift bridge
   (`src-tauri/swift/AppleSpeech.swift`, compiled by build.rs) wraps the
   Swift-only API; on older macOS the option isn't shown.
+- **Cohere Nano** (2026-12-10): Cohere Transcribe 2 Nano (Apache 2.0,
+  456M parameters) as a downloadable model in Settings → Voice and each
+  mode's picker, run locally through transcribe.cpp with Metal
+  (`src-tauri/src/cohere.rs`; the 528 MB 8-bit GGUF, pinned and
+  checksummed). On the real-speech suite it makes about half Whisper
+  Base's errors on everyday dictation and voice commands ("git commit …",
+  "camel case …", spoken punctuation) and is about four times faster;
+  on developer jargon it's level with Small. Like Apple Speech it takes no
+  prompt, so the vocabulary list doesn't reach it
+  (`e2e_audio::cohere_nano_versus_whisper`). transcribe.cpp bundles its
+  own ggml, renamed at compile time so it can't collide with whisper.cpp's
+  (`src-tauri/transcribe-ggml/`, checked by build.rs). Choosing any model
+  now loads it straight away, so its first-load shader compile (about
+  20 s for Nano) doesn't land on the next dictation.
 - **Per-mode model switching** without a reload penalty — `WhisperEngine`
   keeps a small LRU pool (up to 3) of warm-loaded contexts, so a mode rule
   pinned to a different model doesn't repay the multi-second Metal shader

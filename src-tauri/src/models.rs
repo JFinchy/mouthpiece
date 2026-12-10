@@ -54,6 +54,16 @@ pub const CATALOG: &[ModelInfo] = &[
         size_mb: 190,
         sha256: "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30",
     },
+    // Cohere Transcribe 2 Nano (Apache 2.0): the 8-bit GGUF build that
+    // transcribe.cpp's maintainers publish, run by `cohere.rs`.
+    ModelInfo {
+        id: crate::cohere::ID,
+        label: "Cohere Nano (English) — most accurate, fast",
+        filename: "cohere-transcribe-2.0-nano-Q8_0.gguf",
+        url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf",
+        size_mb: 528,
+        sha256: "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+    },
 ];
 
 /// Short display name ("Base (English)") for readiness messages.
@@ -299,8 +309,19 @@ pub fn set_active_model(
     state.whisper.set_default_model(id.clone(), path);
 
     let mut cfg = config::load(&app);
-    cfg.active_model = Some(id);
+    cfg.active_model = Some(id.clone());
     let _ = config::save(&app, &cfg);
+
+    // Load it now, not on the next dictation: a model's first load on this
+    // Mac compiles its Metal shaders (about 20 s for Cohere Nano).
+    let warm_app = app.clone();
+    std::thread::spawn(move || {
+        let started = std::time::Instant::now();
+        match warm_app.state::<RecordingState>().whisper.ensure_loaded() {
+            Ok(()) => crate::applog!("models: {id} warmed in {}ms", started.elapsed().as_millis()),
+            Err(err) => crate::applog!("models: warm-up of {id} failed: {err}"),
+        }
+    });
     Ok(())
 }
 

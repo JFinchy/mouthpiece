@@ -11,6 +11,7 @@ mod capture;
 pub mod cli;
 mod cli_server;
 mod clipboard;
+mod cohere;
 mod commit_message;
 mod compare;
 mod config;

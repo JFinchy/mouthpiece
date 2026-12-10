@@ -4,8 +4,71 @@ use std::process::Command;
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_apple_speech();
+        check_transcribe_ggml_renamed();
     }
     tauri_build::build()
+}
+
+/// transcribe.cpp (Cohere Nano) and whisper.cpp each bundle their own ggml.
+/// Linked together, the linker only *warns* about the duplicate symbols and
+/// keeps one copy of each, so one engine would run the other's ggml. The
+/// `-C transcribe-ggml/init.cmake` hook (`.cargo/config.toml`) renames
+/// transcribe.cpp's under `tcpp_`; this fails the build if any ggml symbol
+/// it defines escaped that, e.g. after a transcribe-cpp upgrade.
+fn check_transcribe_ggml_renamed() {
+    println!("cargo:rerun-if-env-changed=DEP_TRANSCRIBE_CPP_LIB_DIR");
+    let Some(dir) = std::env::var_os("DEP_TRANSCRIBE_CPP_LIB_DIR") else {
+        panic!("transcribe-cpp didn't report its lib dir (DEP_TRANSCRIBE_CPP_LIB_DIR)");
+    };
+    let archives: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {}: {e}", PathBuf::from(&dir).display()))
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "a"))
+        .collect();
+    assert!(
+        !archives.is_empty(),
+        "no static libraries in transcribe-cpp's lib dir"
+    );
+    let out = Command::new("nm")
+        .args(["-gU", "-j"])
+        .args(&archives)
+        .output()
+        .expect("couldn't run nm");
+    let listing = String::from_utf8_lossy(&out.stdout);
+    let escaped: Vec<&str> = listing
+        .lines()
+        .map(str::trim)
+        // Skip nm's "member.o:" headings and blank lines.
+        .filter(|sym| !sym.is_empty() && !sym.ends_with(':'))
+        .filter(|sym| {
+            let name = sym.strip_prefix('_').unwrap_or(sym);
+            let c_ggml = ["ggml", "gguf", "quantize_", "dequantize_", "llamafile_"]
+                .iter()
+                .any(|p| name.starts_with(p));
+            // Assembly-defined shader bounds, per kernel; whisper.cpp's
+            // are the plain pair below.
+            let shader_bound = name.starts_with("ggml_metallib_")
+                && !matches!(name, "ggml_metallib_start" | "ggml_metallib_end");
+            // C++ definitions that belong to ggml (its namespace, classes and
+            // free functions: `__ZN4ggml…`, `__ZN21ggml_backend_registry…`).
+            // Others only mention a ggml type and can't clash.
+            let cpp_ggml = sym
+                .strip_prefix("__ZN")
+                .map(|rest| rest.strip_prefix('K').unwrap_or(rest))
+                .or_else(|| sym.strip_prefix("__Z"))
+                .map(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()))
+                .is_some_and(|name| name.starts_with("ggml") || name.starts_with("gguf"));
+            (c_ggml && !shader_bound) || cpp_ggml
+        })
+        .collect();
+    assert!(
+        escaped.is_empty(),
+        "transcribe.cpp's ggml symbols aren't all renamed (would clash with whisper.cpp's): \
+         {:?}… Regenerate with ./scripts/gen-transcribe-rename.sh {}, then \
+         `cargo clean -p transcribe-cpp-sys`.",
+        &escaped[..escaped.len().min(5)],
+        PathBuf::from(&dir).display()
+    );
 }
 
 /// Compiles `swift/AppleSpeech.swift` (macOS's on-device speech

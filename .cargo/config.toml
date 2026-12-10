@@ -18,6 +18,16 @@
 # what happened here: the fix was in place but never took effect.
 MACOSX_DEPLOYMENT_TARGET = { value = "12.0", force = true }
 
+# transcribe.cpp (Cohere Nano, src/cohere.rs) bundles its own ggml, which
+# would collide with whisper.cpp's in one binary: the linker only warns and
+# keeps one copy of each function, so one engine runs the other's ggml.
+# These two make its CMake build run `-C src-tauri/transcribe-ggml/init.cmake`
+# (split across two variables because `[env]` can only make a whole value an
+# absolute path), which renames every ggml symbol it defines. build.rs fails
+# the build if any slips through. Nothing else reads CMAKE_ARGS.
+TRANSCRIBE_CMAKE_ARGS = { value = "-C", force = true }
+CMAKE_ARGS = { value = "src-tauri/transcribe-ggml/init.cmake", relative = true, force = true }
+
 # Signs the dev binary on `cargo run` / `tauri dev` so macOS permission
 # grants survive rebuilds. See scripts/dev-sign-runner.sh.
 [target.aarch64-apple-darwin]

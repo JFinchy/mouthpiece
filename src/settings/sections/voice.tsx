@@ -13,12 +13,15 @@ export type EnrollmentStatus = {
 /// tradeoff each model's `label` already states in words (see
 /// `models.rs::CATALOG`), just rendered as bars too so it scans at a
 /// glance. Apple's is placed from `e2e_audio::apple_speech_versus_whisper`:
-/// faster than Base, a little less accurate on developer terms.
+/// faster than Base, a little less accurate on developer terms. Cohere
+/// Nano's from `e2e_audio::cohere_nano_versus_whisper`: about half Base's
+/// errors on everyday dictation, level with Small on jargon, fastest.
 export const MODEL_STATS: Record<string, { speed: number; accuracy: number }> = {
   "tiny.en": { speed: 1, accuracy: 0.55 },
   "base.en": { speed: 0.7, accuracy: 0.75 },
   "small.en": { speed: 0.4, accuracy: 0.95 },
   apple: { speed: 1, accuracy: 0.7 },
+  "cohere-nano": { speed: 1, accuracy: 1 },
 };
 
 export function StatBar({ label, value }: { label: string; value: number }) {
@@ -162,6 +165,12 @@ export function ModelsSection() {
                 <p className="mt-1.5 opacity-60">
                   macOS's own on-device recognizer. It ignores your vocabulary list, so uncommon names come out
                   less reliably than with Whisper.
+                </p>
+              )}
+              {m.id === "cohere-nano" && (
+                <p className="mt-1.5 opacity-60">
+                  Cohere's open model, run on this Mac. Fewest mistakes on everyday speech and voice commands,
+                  but it ignores your vocabulary list, so uncommon names can come out spelled by ear.
                 </p>
               )}
             </li>
