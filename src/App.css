@@ -1623,3 +1623,69 @@ body:has(.dw-widget) {
   letter-spacing: 0;
   font-weight: 500;
 }
+
+/* Vocabulary chips, coloured by the set each term came from
+   (vocabulary.tsx VOCAB_SETS). Tinted against the page background so
+   they read in both themes. */
+.dw-vchip {
+  --set: oklch(0.62 0 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--set) 55%, var(--dw-border));
+  background: color-mix(in oklab, var(--set) 16%, var(--dw-bg));
+  color: var(--dw-fg);
+  font-size: 12px;
+  line-height: 18px;
+  scroll-margin: 24px;
+}
+.dw-vchip::before,
+.dw-vlegend::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--set);
+  flex-shrink: 0;
+}
+.dw-vchip.dw-vchip-new {
+  outline: 2px solid var(--set);
+  outline-offset: 1px;
+}
+.dw-vlegend {
+  --set: oklch(0.62 0 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--dw-fg);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.dw-vlegend[aria-pressed="true"] {
+  border-color: var(--set);
+  background: color-mix(in oklab, var(--set) 16%, var(--dw-bg));
+}
+.dw-vlegend:focus-visible,
+.dw-vchip button:focus-visible {
+  outline: 2px solid var(--dw-accent);
+  outline-offset: 1px;
+}
+[data-set="custom"] { --set: oklch(0.78 0.16 75); }
+[data-set="starter"] { --set: oklch(0.68 0.03 250); }
+[data-set="learned"] { --set: oklch(0.72 0.16 150); }
+[data-set="agent"] { --set: oklch(0.75 0.12 205); }
+[data-set="book:frontend"] { --set: oklch(0.66 0.16 255); }
+[data-set="book:backend"] { --set: oklch(0.64 0.18 300); }
+[data-set="book:fullstack"] { --set: oklch(0.68 0.18 340); }
+[data-set="book:product"] { --set: oklch(0.7 0.16 28); }
+.dw-vchip[data-set="earlier"] { border-style: dashed; }
+@media (prefers-reduced-motion: no-preference) {
+  .dw-vchip.dw-vchip-new { transition: outline-color 0.6s; }
+}

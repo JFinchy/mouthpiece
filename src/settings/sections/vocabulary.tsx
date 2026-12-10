@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { VOCAB_BOOKS } from "../../vocabularyBooks";
 import { notifyError } from "../../ui/toast";
 
-export function VocabularyBooksSection({ terms, onAdopt }: { terms: string[]; onAdopt: (words: string[]) => void }) {
+export function VocabularyBooksSection({
+  terms,
+  onAdopt,
+}: {
+  terms: string[];
+  onAdopt: (bookId: string, words: string[]) => void;
+}) {
   const termSet = new Set(terms);
 
   return (
@@ -23,10 +29,13 @@ export function VocabularyBooksSection({ terms, onAdopt }: { terms: string[]; on
               key={book.id}
               type="button"
               className={`dw-book-card ${adopted ? "adopted" : ""}`}
-              onClick={() => onAdopt(newWords)}
+              onClick={() => onAdopt(book.id, newWords)}
               disabled={adopted}
             >
-              <span className="dw-book-title">{book.label}</span>
+              <span className="dw-book-title">
+                <span className="dw-vlegend pointer-events-none !p-0" data-set={`book:${book.id}`} />
+                {book.label}
+              </span>
               <span className="dw-book-meta">
                 {adopted ? `Adopted · ${book.words.length} words` : `${book.words.length} words — ${book.description}`}
               </span>
@@ -242,8 +251,170 @@ function suggestionText(s: CorrectionSuggestion): string {
     : `Refinement changed '${s.to}' to '${s.from}' and you restored it ${s.count} times. Add it?`;
 }
 
+export type TermOrigin = { source: string; added_ms: number };
+
+/// The sets a vocabulary term can come from, in legend and "By set"
+/// order: your own words last, next to the box that adds them. Colours
+/// are in App.css (`[data-set=…]`).
+export const VOCAB_SETS: { id: string; label: string }[] = [
+  { id: "starter", label: "Starter" },
+  ...VOCAB_BOOKS.map((b) => ({ id: `book:${b.id}`, label: b.label })),
+  { id: "learned", label: "Learned" },
+  { id: "agent", label: "From agents" },
+  { id: "earlier", label: "Added earlier" },
+  { id: "custom", label: "Yours" },
+];
+
+const SET_LABEL = Object.fromEntries(VOCAB_SETS.map((s) => [s.id, s.label]));
+
+/// The set `term` belongs to. Terms saved before origins were kept fall
+/// back to the first book that has them, else "earlier".
+export function setOf(term: string, origins: Record<string, TermOrigin>): string {
+  const source = origins[term]?.source;
+  if (source && source in SET_LABEL) return source;
+  const book = VOCAB_BOOKS.find((b) => b.words.includes(term));
+  return book ? `book:${book.id}` : "earlier";
+}
+
+export type VocabSort = "added" | "newest" | "az" | "set";
+const SORTS: { id: VocabSort; label: string }[] = [
+  { id: "added", label: "Order added (newest last)" },
+  { id: "newest", label: "Newest first" },
+  { id: "az", label: "A to Z" },
+  { id: "set", label: "By set" },
+];
+const SORT_KEY = "dw.vocabularySort";
+
+export function sortTerms(terms: string[], sort: VocabSort, origins: Record<string, TermOrigin>): string[] {
+  switch (sort) {
+    case "newest":
+      return [...terms].reverse();
+    case "az":
+      return [...terms].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    case "set": {
+      const order = VOCAB_SETS.map((s) => s.id);
+      // Stable: within a set, terms keep the order they were added.
+      return [...terms].sort((a, b) => order.indexOf(setOf(a, origins)) - order.indexOf(setOf(b, origins)));
+    }
+    default:
+      return terms;
+  }
+}
+
+function addedLabel(origin: TermOrigin | undefined): string {
+  if (!origin || origin.added_ms === 0) return "";
+  return `, added ${new Date(origin.added_ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+}
+
+function VocabularyList({
+  terms,
+  origins,
+  highlight,
+  onRemove,
+}: {
+  terms: string[];
+  origins: Record<string, TermOrigin>;
+  highlight: string | null;
+  onRemove: (term: string) => void;
+}) {
+  const [sort, setSort] = useState<VocabSort>(() => {
+    const saved = localStorage.getItem(SORT_KEY);
+    return SORTS.some((s) => s.id === saved) ? (saved as VocabSort) : "added";
+  });
+  const [only, setOnly] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const counts = new Map<string, number>();
+  for (const term of terms) {
+    const set = setOf(term, origins);
+    counts.set(set, (counts.get(set) ?? 0) + 1);
+  }
+  const shown = sortTerms(terms, sort, origins).filter((t) => !only || setOf(t, origins) === only);
+  // A filter on a set that's now empty would hide everything.
+  useEffect(() => {
+    if (only && !counts.has(only)) setOnly(null);
+  });
+
+  useEffect(() => {
+    if (!highlight) return;
+    if (only && setOf(highlight, origins) !== only) setOnly(null);
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-term="${CSS.escape(highlight)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [highlight]);
+
+  function chooseSort(next: VocabSort) {
+    setSort(next);
+    localStorage.setItem(SORT_KEY, next);
+  }
+
+  let lastSet: string | null = null;
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap items-center gap-1" role="group" aria-label="Show terms from">
+        {VOCAB_SETS.filter((s) => counts.has(s.id)).map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            className="dw-vlegend"
+            data-set={s.id}
+            aria-pressed={only === s.id}
+            onClick={() => setOnly(only === s.id ? null : s.id)}
+          >
+            {s.label} <span className="opacity-60">{counts.get(s.id)}</span>
+          </button>
+        ))}
+        <label className="ml-auto flex items-center gap-1 text-xs opacity-80">
+          Sort
+          <select
+            className="select select-xs"
+            value={sort}
+            onChange={(e) => chooseSort(e.target.value as VocabSort)}
+            aria-label="Sort vocabulary"
+          >
+            {SORTS.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div ref={listRef} className="mb-1.5 flex flex-wrap gap-1" data-testid="vocabulary-terms">
+        {shown.map((term) => {
+          const set = setOf(term, origins);
+          const heading = sort === "set" && set !== lastSet;
+          lastSet = set;
+          return (
+            <Fragment key={term}>
+              {heading && (
+                <span className="mt-1 w-full text-[11px] font-medium opacity-60 first:mt-0">{SET_LABEL[set]}</span>
+              )}
+              <span
+                className={`dw-vchip ${highlight === term ? "dw-vchip-new" : ""}`}
+                data-set={set}
+                data-term={term}
+                title={`${SET_LABEL[set]}${addedLabel(origins[term])}`}
+              >
+                {term}
+                <button className="opacity-60 hover:opacity-100" onClick={() => onRemove(term)} aria-label={`Remove ${term}`}>
+                  ✕
+                </button>
+              </span>
+            </Fragment>
+          );
+        })}
+        {terms.length === 0 && <p className="text-xs opacity-60">No terms yet.</p>}
+      </div>
+    </>
+  );
+}
+
 export function VocabularySection() {
   const [terms, setTerms] = useState<string[]>([]);
+  const [origins, setOrigins] = useState<Record<string, TermOrigin>>({});
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const [duplicateNote, setDuplicateNote] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [learn, setLearn] = useState(true);
@@ -262,18 +433,36 @@ export function VocabularySection() {
       .catch((err) => notifyError("get_correction_suggestions", err));
   }
 
+  function refreshOrigins() {
+    invoke<Record<string, TermOrigin>>("get_vocabulary_origins")
+      .then(setOrigins)
+      .catch((err) => notifyError("get_vocabulary_origins", err));
+  }
+
+  // Outlines a term for a moment, e.g. the one just added.
+  const highlightTimer = useRef<number | undefined>(undefined);
+  function flash(term: string) {
+    setHighlight(term);
+    window.clearTimeout(highlightTimer.current);
+    highlightTimer.current = window.setTimeout(() => setHighlight(null), 2500);
+  }
+
   useEffect(() => {
     invoke<string[]>("get_vocabulary")
       .then(setTerms)
       .catch((err) => notifyError("get_vocabulary", err))
       .finally(() => setLoading(false));
+    refreshOrigins();
     invoke<boolean>("get_learn_corrections")
       .then(setLearn)
       .catch((err) => notifyError("get_learn_corrections", err));
     refreshLearning();
     const unlisten = listen("corrections-updated", refreshLearning);
     // `mouthpiece vocab add` / MCP add_vocabulary change it from outside.
-    const unlistenVocab = listen<string[]>("vocabulary-changed", (e) => setTerms(e.payload));
+    const unlistenVocab = listen<string[]>("vocabulary-changed", (e) => {
+      setTerms(e.payload);
+      refreshOrigins();
+    });
     return () => {
       unlisten.then((f) => f());
       unlistenVocab.then((f) => f());
@@ -293,6 +482,7 @@ export function VocabularySection() {
     invoke("accept_correction_suggestion", { from: s.from, to: s.to, source: s.source })
       .then(() => invoke<string[]>("get_vocabulary"))
       .then(setTerms)
+      .then(refreshOrigins)
       .then(refreshLearning)
       .catch((err) => notifyError("accept_correction_suggestion", err));
   }
@@ -310,28 +500,41 @@ export function VocabularySection() {
     invoke("set_replacements", { replacements: next }).catch((err) => notifyError("set_replacements", err));
   }
 
-  function save(next: string[]) {
+  /// Saves the list; `source` names the set of the terms being added.
+  function save(next: string[], added: string[] = [], source = "custom") {
     setTerms(next);
-    invoke("set_vocabulary", { terms: next }).catch((err) => notifyError("set_vocabulary", err));
+    const addedOrigins = Object.fromEntries(added.map((t) => [t, source]));
+    setOrigins((current) => {
+      const kept = Object.fromEntries(Object.entries(current).filter(([t]) => next.includes(t)));
+      for (const t of added) kept[t] ??= { source, added_ms: Date.now() };
+      return kept;
+    });
+    invoke("set_vocabulary", { terms: next, origins: addedOrigins }).catch((err) => notifyError("set_vocabulary", err));
   }
 
   function addTerm() {
     const term = draft.trim();
-    if (!term || terms.includes(term)) {
-      setDraft("");
+    setDraft("");
+    if (!term) return;
+    const existing = terms.find((t) => t.toLowerCase() === term.toLowerCase());
+    if (existing) {
+      setDuplicateNote(`“${existing}” is already in the list (${SET_LABEL[setOf(existing, origins)]}).`);
+      flash(existing);
       return;
     }
-    save([...terms, term]);
-    setDraft("");
+    setDuplicateNote(null);
+    // New terms go at the end, the bottom of the "Order added" list.
+    save([...terms, term], [term]);
+    flash(term);
   }
 
   function removeTerm(term: string) {
     save(terms.filter((t) => t !== term));
   }
 
-  function adoptBook(newWords: string[]) {
+  function adoptBook(bookId: string, newWords: string[]) {
     if (newWords.length === 0) return;
-    save([...terms, ...newWords]);
+    save([...terms, ...newWords], newWords, `book:${bookId}`);
   }
 
   return (
@@ -363,27 +566,16 @@ export function VocabularySection() {
           <span className="loading loading-spinner loading-xs" />
         ) : (
           <>
-            <div className="mb-1.5 flex flex-wrap gap-1">
-              {terms.map((term) => (
-                <span key={term} className="badge badge-sm gap-1">
-                  {term}
-                  <button
-                    className="opacity-60 hover:opacity-100"
-                    onClick={() => removeTerm(term)}
-                    aria-label={`Remove ${term}`}
-                  >
-                    ✕
-                  </button>
-                </span>
-              ))}
-              {terms.length === 0 && <p className="text-xs opacity-60">No terms yet.</p>}
-            </div>
+            <VocabularyList terms={terms} origins={origins} highlight={highlight} onRemove={removeTerm} />
             <div className="flex gap-1.5">
               <input
                 className="input input-sm flex-1"
                 placeholder="Add a term (e.g. kubectl)"
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setDuplicateNote(null);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") addTerm();
                 }}
@@ -392,6 +584,11 @@ export function VocabularySection() {
                 Add
               </button>
             </div>
+            {duplicateNote && (
+              <p className="mt-1 text-xs opacity-70" role="status">
+                {duplicateNote}
+              </p>
+            )}
             <label className="mt-2 flex items-center gap-1.5 text-xs opacity-80">
               <input
                 type="checkbox"

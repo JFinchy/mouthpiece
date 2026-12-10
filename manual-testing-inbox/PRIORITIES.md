@@ -63,6 +63,7 @@ place with a one-line note.
 
 ## Minor
 
+- [ ] Vocabulary list: colours by set, filter, sort, new words at the bottom - see `vocabulary-sets.md`
 - [ ] Structure long prompts (Goal / Context / Constraints / Done when) - see `structured-prompts.md`
 - [ ] Spoken code symbols and commit messages - see `code-symbols-commit-messages.md`
 - [ ] Compact widget: 280px, contained flyout with thin scroll bar, full error text - see `compact-widget-polish.md`

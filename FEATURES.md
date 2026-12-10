@@ -48,6 +48,16 @@ built yet.
 - **Developer vocabulary seeding** — an editable list of dev-jargon terms
   (`kubectl`, `camelCase`, framework names, etc.) fed into Whisper's
   `initial_prompt` to bias recognition toward developer speech.
+- **Colour-coded vocabulary list** (2026-12-09) — each term is tinted by
+  the set it came from: Starter, a vocabulary book (Frontend, Backend,
+  Full-Stack, Product), Learned (an accepted correction), From agents
+  (CLI/MCP), or Yours (typed in). A legend with counts filters to one
+  set. Sort by order added (default, so new words land at the bottom
+  next to the add box), newest first, A to Z, or by set with headings
+  (Yours last); the choice is remembered. Adding a word that's already
+  there outlines the existing one and says which set it's in. Origins
+  are stored per term in `vocabulary_origins` (config); terms from before
+  that are matched to the starter list or a book, else "Added earlier".
 - **AI names spelled right** — models, companies and tools come out the
   way their makers write them: "cloud opus 5.5" → Claude Opus 5.5, "GPT
   6.2 soul" → GPT-6.2 Sol, "Gemini4Argon" → Gemini 4 Argon, "olama" →

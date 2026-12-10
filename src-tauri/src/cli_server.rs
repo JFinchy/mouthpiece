@@ -335,6 +335,7 @@ fn vocab_add(app: &AppHandle, terms: &[String]) -> Result<Vec<String>, String> {
     }
     if !added.is_empty() {
         cfg.vocabulary.extend(added.iter().cloned());
+        crate::config::note_origins(&mut cfg, &added, "agent");
         crate::config::save(app, &cfg)?;
         // What Whisper listens for is held in memory; saving alone wouldn't
         // reach it until a restart.
