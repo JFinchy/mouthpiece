@@ -23,6 +23,12 @@
 ///   "well, actually, I think it's fine" is a common hedge that still has
 ///   the comma and will still misfire. Accepted residual risk, same
 ///   shape as the other documented rough edges in `punctuation.rs`.
+/// - **". Actually"** is the same pause transcribed as a full stop ("Send
+///   it to Bob. Actually Alice."), which Cohere's models do. It fires only
+///   for a short correction (one sentence of up to `SHORT_CORRECTION_WORDS`
+///   words) with no comma after "actually": a sentence opening "Actually,
+///   …" is usually a hedge, and a long one a new thought, either of which
+///   would otherwise delete the sentence before it.
 ///
 /// What a trigger corrects:
 /// - A short correction (up to `SHORT_CORRECTION_WORDS` words) replaces the
@@ -41,11 +47,18 @@ pub fn try_backtrack(text: &str) -> String {
 
     let comma_actually = find_last(&lower, ", actually");
     let scratch_that = find_last(&lower, "scratch that");
+    let stop_actually = find_last(&lower, ". actually ").filter(|&(_, end)| {
+        let rest = text[end..].trim().trim_end_matches(['.', '!', '?']);
+        !rest.is_empty()
+            && !rest.contains(['.', '!', '?', ','])
+            && rest.split_whitespace().count() <= SHORT_CORRECTION_WORDS
+    });
 
-    let trigger = match (comma_actually, scratch_that) {
-        (Some(c), Some(s)) => Some(if c.0 > s.0 { c } else { s }),
-        (c, s) => c.or(s),
-    };
+    // The rightmost trigger; earlier ones resolve in the recursion below.
+    let trigger = [comma_actually, scratch_that, stop_actually]
+        .into_iter()
+        .flatten()
+        .max_by_key(|&(start, _)| start);
 
     let Some((trigger_start, trigger_end)) = trigger else {
         return text.to_string();
@@ -178,6 +191,34 @@ mod tests {
             try_backtrack("the red one, actually the blue one"),
             "the blue one"
         );
+    }
+
+    #[test]
+    fn full_stop_actually_corrects_a_short_restatement() {
+        assert_eq!(
+            try_backtrack("Send the invite to Bob. Actually Alice."),
+            "Send the invite to Alice."
+        );
+        assert_eq!(
+            try_backtrack("I'll be there at two. Actually three."),
+            "I'll be there at three."
+        );
+        assert_eq!(
+            try_backtrack("It works. Actually it doesn't."),
+            "It doesn't."
+        );
+    }
+
+    #[test]
+    fn full_stop_actually_leaves_hedges_and_new_thoughts_alone() {
+        for text in [
+            "The build passed. Actually, the tests are flaky.",
+            "The build passed. Actually the tests turned out to be flaky.",
+            "Send it to Bob. Actually Alice. Then ping the team.",
+            "We're done. Actually",
+        ] {
+            assert_eq!(try_backtrack(text), text);
+        }
     }
 
     #[test]

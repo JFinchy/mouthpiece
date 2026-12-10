@@ -52,8 +52,13 @@ pub fn default_vocabulary() -> Vec<String> {
     .collect()
 }
 
+enum LoadedEngine {
+    Whisper(WhisperContext),
+    Cohere(crate::cohere::Loaded),
+}
+
 struct LoadedModel {
-    context: WhisperContext,
+    engine: LoadedEngine,
     last_used: Instant,
 }
 
@@ -218,9 +223,15 @@ impl WhisperEngine {
             .get(id)
             .cloned()
             .ok_or_else(|| format!("no known path for model '{id}'"))?;
-        let path_str = path.to_str().ok_or("model path is not valid UTF-8")?;
-        let ctx = WhisperContext::new_with_params(path_str, WhisperContextParameters::default())
-            .map_err(|e| format!("failed to load whisper model at {path_str}: {e}"))?;
+        let engine = if id == crate::cohere::ID {
+            LoadedEngine::Cohere(crate::cohere::load(&path)?)
+        } else {
+            let path_str = path.to_str().ok_or("model path is not valid UTF-8")?;
+            let ctx =
+                WhisperContext::new_with_params(path_str, WhisperContextParameters::default())
+                    .map_err(|e| format!("failed to load whisper model at {path_str}: {e}"))?;
+            LoadedEngine::Whisper(ctx)
+        };
 
         let mut contexts = self.contexts.lock().unwrap();
         if contexts.len() >= MAX_WARM_CONTEXTS {
@@ -235,7 +246,7 @@ impl WhisperEngine {
         contexts.insert(
             id.to_string(),
             LoadedModel {
-                context: ctx,
+                engine,
                 last_used: Instant::now(),
             },
         );
@@ -371,10 +382,21 @@ impl WhisperEngine {
             return Ok(text);
         }
 
+        let mut contexts = self.contexts.lock().unwrap();
+        let ctx = match &mut contexts.get_mut(&model_id).unwrap().engine {
+            LoadedEngine::Whisper(ctx) => ctx,
+            // No prompt and no padding: it hears short clips as they are.
+            LoadedEngine::Cohere(cohere) => {
+                let text = with_progress(started, expected_ms, &|| 0, on_progress, || {
+                    cohere.transcribe(samples)
+                })?;
+                if !quick {
+                    self.learn_speed(&model_id, audio_s, started);
+                }
+                return Ok(text);
+            }
+        };
         let vocab_prompt = build_prompt(std::slice::from_ref(&terms), context);
-
-        let contexts = self.contexts.lock().unwrap();
-        let ctx = &contexts.get(&model_id).unwrap().context;
 
         let mut state = ctx.create_state().map_err(|e| e.to_string())?;
         let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });

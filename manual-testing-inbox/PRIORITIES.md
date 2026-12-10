@@ -6,6 +6,7 @@ place with a one-line note.
 
 ## Critical
 
+- [ ] Cohere Nano speech model; Whisper still works beside it in the release build - see `cohere-nano.md`
 - [ ] Last words no longer dropped; Transcribing bar full width when the LLM is off - see `last-words-and-progress-bar.md`
 - [ ] Picking a mic (checklist, widget mid-recording, iPhone), hover menu in every style, error look, paused keys, Spaces - see `mic-picking-and-hover-menus.md`
 - [ ] Rename to Mouthpiece: an updated Dev Whisper keeps its data, hook and login item - see `rename-to-mouthpiece.md`

@@ -72,6 +72,13 @@ one-word replies) through Apple Speech and Whisper, both via
 latency table. It downloads Apple's model the first time, and passes
 without checking anything on a Mac older than macOS 26.
 
+`cohere_nano_versus_whisper` does the same for Cohere Nano, in two voices
+(US and British) and with eight jargon sentences the user has added to
+their vocabulary, both engines in one process clip by clip, so it also
+shows their two ggml copies stay apart. It needs the model at
+`src-tauri/models/cohere-transcribe-2.0-nano-Q8_0.gguf` (or
+`DW_COHERE_MODEL=…`) and passes without checking anything if it's missing.
+
 `live_drafts_show_words_before_the_phrase_ends` streams a long sentence
 with no pause and checks that draft text (the quick pass,
 `WhisperEngine::transcribe_preview`) shows up seconds before the phrase is

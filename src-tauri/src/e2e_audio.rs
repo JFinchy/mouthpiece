@@ -1127,3 +1127,216 @@ fn apple_speech_versus_whisper() {
         apple_wer / n
     );
 }
+
+/// Cohere Transcribe 2 Nano (`cohere.rs`) against Whisper on the same
+/// recordings, both through one `WhisperEngine` in one process, clip by
+/// clip — which also proves their two ggml copies stay apart (see
+/// `transcribe-ggml/`). Both outputs go through the pipeline. Whisper gets
+/// the production prompt (starter vocabulary included) plus, for the jargon
+/// set, those words added to the user's vocabulary; Nano takes no prompt.
+/// Prints tables; fails if Nano errors, drops a short phrase, or is far off.
+/// Skipped (passes) without the model (`DW_COHERE_MODEL`, or
+/// `models/cohere-transcribe-2.0-nano-Q8_0.gguf`).
+#[test]
+#[ignore = "needs macOS `say`, a Whisper model and Cohere Nano; run with `bun run test:audio`"]
+fn cohere_nano_versus_whisper() {
+    let nano_path = std::env::var_os("DW_COHERE_MODEL")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("models/cohere-transcribe-2.0-nano-Q8_0.gguf")
+        });
+    if !nano_path.exists() {
+        println!("skipped: no Cohere Nano at {}", nano_path.display());
+        return;
+    }
+    let nano = Some((crate::cohere::ID.to_string(), nano_path));
+    let model = model_path();
+    assert!(model.exists(), "no Whisper model at {}", model.display());
+    let engine = WhisperEngine::new("whisper".into(), model);
+    engine.ensure_loaded().unwrap();
+    engine.set_pack_terms(crate::ai_terms::prompt_terms(true));
+    engine.set_jargon_terms(crate::jargon::starter_prompt_terms());
+
+    // (set, name, spoken, expected delivered text, mode)
+    let mut cases: Vec<(&str, String, String, String, String)> = Vec::new();
+    let audio_cases: Vec<AudioCase> =
+        serde_json::from_str(include_str!("../tests/fixtures/audio_cases.json")).unwrap();
+    for c in audio_cases {
+        cases.push(("base", c.name, c.say, c.expect, c.mode));
+    }
+    for (i, s) in [
+        "We moved from Claude Opus to Claude Sonnet and then tried Gemini.",
+        "We run Qwen and DeepSeek locally through Ollama and LM Studio.",
+        "OpenRouter routes to Anthropic, OpenAI and Mistral.",
+        "Fine-tune with LoRA on Hugging Face, then serve it with vLLM.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        cases.push((
+            "base",
+            format!("ai names {i}"),
+            s.to_string(),
+            s.to_string(),
+            "plain".into(),
+        ));
+    }
+    for s in ["Thanks.", "Send it.", "Okay."] {
+        cases.push((
+            "base",
+            format!("short {s}"),
+            s.into(),
+            s.into(),
+            "plain".into(),
+        ));
+    }
+    let jargon = [
+        "Store the embeddings in pgvector and query them from Supabase.",
+        "The Tauri app calls a Rust command through invoke.",
+        "Validate the tRPC input with Zod before it reaches Prisma.",
+        "Deploy to Vercel, then check the traces in Grafana.",
+        "Run cargo clippy and fix the lints in the Axum handlers.",
+        "Wrap the component in Suspense and move the fetch into TanStack Query.",
+        "Point the Kubernetes ingress at the Nginx sidecar.",
+        "Bump the tsconfig target and rerun Vitest with Playwright.",
+    ];
+    let vocab: Vec<String> = [
+        "pgvector",
+        "Supabase",
+        "Tauri",
+        "tRPC",
+        "Zod",
+        "Prisma",
+        "Vercel",
+        "Grafana",
+        "clippy",
+        "Axum",
+        "Suspense",
+        "TanStack Query",
+        "Kubernetes",
+        "Nginx",
+        "tsconfig",
+        "Vitest",
+        "Playwright",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    for (i, s) in jargon.iter().enumerate() {
+        cases.push((
+            "jargon",
+            format!("jargon {i}"),
+            s.to_string(),
+            s.to_string(),
+            "plain".into(),
+        ));
+    }
+
+    let deliver = |raw: &str, mode: &str| {
+        let settings = ResolvedSettings {
+            mode: match mode {
+                "cli" => Behavior::Cli,
+                "casual" => Behavior::Casual,
+                _ => Behavior::Plain,
+            },
+            stt_model: None,
+            llm_refinement: LlmRefinement::Off,
+            custom_instructions: None,
+            structure_long_prompts: false,
+        };
+        let cleaned = crate::stt::strip_non_speech(raw);
+        pipeline::format(
+            cleaned,
+            &AppConfig::default(),
+            &settings,
+            &NoLlm,
+            &mut |_| {},
+        )
+        .text
+    };
+
+    let dir = std::env::temp_dir().join(format!("dw-cohere-e2e-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut problems = Vec::new();
+    // totals[(set, voice)] = [n, whisper WER, nano WER, whisper ms, nano ms]
+    let mut totals: std::collections::BTreeMap<(String, String), [f64; 5]> = Default::default();
+    println!(
+        "\n{:<9} {:<28} {:>7} {:>7} {:>5} {:>5}",
+        "voice", "case", "whisper", "nano", "w ms", "n ms"
+    );
+    for voice in ["Samantha", "Daniel"] {
+        for (set, name, say, expect, mode) in &cases {
+            let wav = dir.join(format!("{voice}__{}.wav", name.replace([' ', '.'], "_")));
+            speak_as(voice, say, &wav).unwrap();
+            let samples = crate::stt::load_samples_16k_mono(&wav).unwrap();
+            // A fresh install's starter vocabulary, plus the jargon words as
+            // the user would have added them.
+            let mut words = crate::stt::default_vocabulary();
+            if *set == "jargon" {
+                words.extend(vocab.iter().cloned());
+            }
+            engine.set_vocabulary(words);
+
+            let started = Instant::now();
+            let w_raw = engine.transcribe_samples(&samples, None).unwrap();
+            let w_ms = started.elapsed().as_millis();
+            let started = Instant::now();
+            let n_raw = match engine.transcribe_samples(&samples, nano.clone()) {
+                Ok(text) => text,
+                Err(err) => {
+                    problems.push(format!("{voice} {name}: {err}"));
+                    continue;
+                }
+            };
+            let n_ms = started.elapsed().as_millis();
+
+            let (w_out, n_out) = (deliver(&w_raw, mode), deliver(&n_raw, mode));
+            let (w, n) = (wer(expect, &w_out), wer(expect, &n_out));
+            let t = totals
+                .entry((set.to_string(), voice.to_string()))
+                .or_default();
+            for (slot, x) in [1.0, w, n, w_ms as f64, n_ms as f64]
+                .into_iter()
+                .enumerate()
+            {
+                t[slot] += x;
+            }
+            println!("{voice:<9} {name:<28} {w:>7.3} {n:>7.3} {w_ms:>5} {n_ms:>5}");
+            if w > 0.0 || n > 0.0 {
+                println!("    expect  {expect:?}\n    whisper {w_out:?}\n    nano    {n_out:?}");
+            }
+            if name.starts_with("short") && n_out.trim().is_empty() {
+                problems.push(format!("{voice} {name}: Nano heard nothing"));
+            }
+        }
+    }
+    println!(
+        "\n{:<7} {:<9} {:>3} {:>7} {:>7} {:>5} {:>5}",
+        "set", "voice", "n", "whisper", "nano", "w ms", "n ms"
+    );
+    let mut nano_base = (0.0, 0.0);
+    for ((set, voice), t) in &totals {
+        let n = t[0];
+        println!(
+            "{set:<7} {voice:<9} {:>3} {:>7.3} {:>7.3} {:>5.0} {:>5.0}",
+            n,
+            t[1] / n,
+            t[2] / n,
+            t[3] / n,
+            t[4] / n
+        );
+        if set == "base" {
+            nano_base.0 += t[2];
+            nano_base.1 += n;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(problems.is_empty(), "{problems:#?}");
+    // Measured 0.066 / 0.078 on the two voices.
+    assert!(
+        nano_base.0 / nano_base.1 < 0.15,
+        "Nano's mean WER {:.3} on everyday dictation is far off",
+        nano_base.0 / nano_base.1
+    );
+}
