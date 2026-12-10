@@ -454,6 +454,7 @@ pub fn run() {
             get_last_frontmost_app,
             get_vocabulary,
             set_vocabulary,
+            recording::get_vocabulary_origins,
             project::get_project_names_enabled,
             ai_terms::get_ai_terms,
             ai_terms::get_ai_terms_enabled,

@@ -24,6 +24,39 @@ impl Default for ShortcutConfig {
     }
 }
 
+/// Where a vocabulary term came from: "custom" (typed in Settings),
+/// "learned" (an accepted correction), "agent" (the CLI or MCP),
+/// "book:<id>" (a vocabulary book), or "starter".
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct TermOrigin {
+    pub source: String,
+    pub added_ms: u64,
+}
+
+impl TermOrigin {
+    pub fn now(source: &str) -> Self {
+        let added_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        Self {
+            source: source.to_string(),
+            added_ms,
+        }
+    }
+}
+
+/// Records `source` for each of `terms` that has no origin yet, and drops
+/// origins of terms no longer in the list.
+pub fn note_origins(cfg: &mut AppConfig, terms: &[String], source: &str) {
+    for term in terms {
+        cfg.vocabulary_origins
+            .entry(term.clone())
+            .or_insert_with(|| TermOrigin::now(source));
+    }
+    let kept: std::collections::HashSet<&String> = cfg.vocabulary.iter().collect();
+    cfg.vocabulary_origins.retain(|term, _| kept.contains(term));
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct AppConfig {
     pub input_device: Option<String>,
@@ -49,6 +82,12 @@ pub struct AppConfig {
     /// the serde default below) — never silently empty.
     #[serde(default = "crate::stt::default_vocabulary")]
     pub vocabulary: Vec<String>,
+    /// Where each vocabulary term came from and when, keyed by the term,
+    /// for the colour-coded list in Settings. Terms added before this
+    /// existed have no entry; the UI works their set out from the starter
+    /// list and the books.
+    #[serde(default)]
+    pub vocabulary_origins: std::collections::HashMap<String, TermOrigin>,
     /// How many days of transcript history to keep before auto-purging.
     /// Conservative default (not "forever") since dictated text can
     /// contain sensitive content.
@@ -236,6 +275,7 @@ impl Default for AppConfig {
             mode_rules: Vec::new(),
             modes: crate::modes::seed_default_modes(),
             vocabulary: crate::stt::default_vocabulary(),
+            vocabulary_origins: Default::default(),
             history_retention_days: default_history_retention_days(),
             llm_model: crate::llm::default_model(),
             widget_position: None,
@@ -385,6 +425,20 @@ fn save_to(path: &Path, config: &AppConfig) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origins_keep_the_first_source_and_drop_removed_terms() {
+        let mut cfg = AppConfig {
+            vocabulary: vec!["kubectl".into(), "Tauri".into()],
+            ..AppConfig::default()
+        };
+        note_origins(&mut cfg, &["kubectl".to_string()], "custom");
+        note_origins(&mut cfg, &["kubectl".to_string()], "book:backend");
+        assert_eq!(cfg.vocabulary_origins["kubectl"].source, "custom");
+        cfg.vocabulary.retain(|t| t != "kubectl");
+        note_origins(&mut cfg, &[], "");
+        assert!(cfg.vocabulary_origins.is_empty());
+    }
 
     #[test]
     fn shortcut_config_round_trips() {

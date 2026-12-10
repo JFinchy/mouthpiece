@@ -1249,12 +1249,45 @@ pub fn get_vocabulary(app: AppHandle) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn set_vocabulary(app: AppHandle, terms: Vec<String>, state: tauri::State<RecordingState>) {
+pub fn set_vocabulary(
+    app: AppHandle,
+    terms: Vec<String>,
+    origins: Option<std::collections::HashMap<String, String>>,
+    state: tauri::State<RecordingState>,
+) {
     state.whisper.set_vocabulary(terms.clone());
 
     let mut cfg = crate::config::load(&app);
     cfg.vocabulary = terms;
+    // `origins` names the set of each term just added ("custom",
+    // "book:frontend"); terms it doesn't name keep what they had.
+    for (term, source) in origins.unwrap_or_default() {
+        crate::config::note_origins(&mut cfg, &[term], &source);
+    }
+    crate::config::note_origins(&mut cfg, &[], "");
     let _ = crate::config::save(&app, &cfg);
+}
+
+/// Where each vocabulary term came from (see `config::TermOrigin`).
+#[tauri::command]
+pub fn get_vocabulary_origins(
+    app: AppHandle,
+) -> std::collections::HashMap<String, crate::config::TermOrigin> {
+    let cfg = crate::config::load(&app);
+    let mut origins = cfg.vocabulary_origins;
+    // Starter terms from before origins were kept.
+    for term in crate::stt::default_vocabulary() {
+        if cfg.vocabulary.contains(&term) && !origins.contains_key(&term) {
+            origins.insert(
+                term,
+                crate::config::TermOrigin {
+                    source: "starter".into(),
+                    added_ms: 0,
+                },
+            );
+        }
+    }
+    origins
 }
 
 #[tauri::command]

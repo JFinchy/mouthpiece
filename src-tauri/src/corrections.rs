@@ -317,6 +317,7 @@ fn has_term(terms: &[String], word: &str) -> bool {
 fn accept_into(cfg: &mut config::AppConfig, c: &Correction) {
     if !has_term(&cfg.vocabulary, &c.to) {
         cfg.vocabulary.push(c.to.clone());
+        config::note_origins(cfg, std::slice::from_ref(&c.to), "learned");
     }
     if c.source == Source::Edit
         && !cfg

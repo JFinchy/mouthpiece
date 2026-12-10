@@ -66,7 +66,7 @@ test.describe("learning from corrections", () => {
       { from: "post gress", to: "Postgres", source: "edit" },
     ]);
     await expect(card).toHaveCount(0);
-    await expect(page.locator(".badge").filter({ hasText: /^Postgres/ })).toBeVisible();
+    await expect(page.locator('.dw-vchip[data-term="Postgres"]')).toHaveAttribute("data-set", "learned");
     await expect(page.getByTestId("replacement-rules")).toContainText("post gress → Postgres");
   });
 

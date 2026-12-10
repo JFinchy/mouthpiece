@@ -139,7 +139,16 @@ function initialState(scenario: Scenario) {
       },
     ],
     nextModeOverride: null as string | null,
-    vocabulary: ["kubectl", "JSON", "macOS", "Tauri"],
+    vocabulary: ["kubectl", "JSON", "macOS", "Tauri", "Vite", "pgvector", "Raycast"],
+    // Vite has no origin: saved before origins, found in the Frontend book.
+    vocabularyOrigins: {
+      kubectl: { source: "starter", added_ms: 0 },
+      JSON: { source: "starter", added_ms: 0 },
+      macOS: { source: "starter", added_ms: 0 },
+      Tauri: { source: "starter", added_ms: 0 },
+      pgvector: { source: "learned", added_ms: Date.parse("2026-12-01") },
+      Raycast: { source: "custom", added_ms: Date.parse("2026-12-05") },
+    } as Record<string, { source: string; added_ms: number }>,
     projectNames: true,
     aiTerms: true,
     compareEnabled: false,
@@ -337,7 +346,18 @@ export function installMockBackend() {
     set_webhook_url: setter("webhookUrl", "url"),
     send_test_webhook: () => null,
     get_vocabulary: () => state.vocabulary,
-    set_vocabulary: setter("vocabulary", "terms"),
+    set_vocabulary: (args) => {
+      state.vocabulary = args.terms as string[];
+      const added = (args.origins ?? {}) as Record<string, string>;
+      for (const [term, source] of Object.entries(added)) {
+        state.vocabularyOrigins[term] ??= { source, added_ms: Date.now() };
+      }
+      for (const term of Object.keys(state.vocabularyOrigins)) {
+        if (!state.vocabulary.includes(term)) delete state.vocabularyOrigins[term];
+      }
+      return null;
+    },
+    get_vocabulary_origins: () => structuredClone(state.vocabularyOrigins),
     get_project_names_enabled: () => state.projectNames,
     set_project_names_enabled: setter("projectNames", "enabled"),
     get_jargon_deck: () => structuredClone(state.jargon),
@@ -810,7 +830,10 @@ export function installMockBackend() {
     accept_correction_suggestion: (args) => {
       const hit = state.corrections.find((c) => c.from === args.from && c.to === args.to);
       state.corrections = state.corrections.filter((c) => c !== hit);
-      if (!state.vocabulary.includes(String(args.to))) state.vocabulary = [...state.vocabulary, String(args.to)];
+      if (!state.vocabulary.includes(String(args.to))) {
+        state.vocabulary = [...state.vocabulary, String(args.to)];
+        state.vocabularyOrigins[String(args.to)] = { source: "learned", added_ms: Date.now() };
+      }
       if (hit?.source === "edit") state.replacements = [...state.replacements, { from: String(args.from), to: String(args.to) }];
       return null;
     },
