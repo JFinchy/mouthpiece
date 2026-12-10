@@ -1624,6 +1624,12 @@ export const VOICE_COMMAND_GROUPS: VoiceCommandGroup[] = [
     examples: [{ say: '"scratch that"', get: "the last pasted text is removed" }],
   },
   {
+    title: "Fix paste",
+    description:
+      'Say "fix paste" and an edit to change the last paste instead of retyping it. The full list, with switches, is in Settings → Clipboard.',
+    examples: [{ say: '"fix paste, delete all after the tests"', get: "the paste, cut after \"the tests\"" }],
+  },
+  {
     title: "Append clipboard",
     description: 'Say this at the end to append whatever you last copied — a stack trace, a URL, a snippet — without reading it aloud.',
     examples: [{ say: '"here\'s the error append clipboard"', get: "here's the error <clipboard contents>" }],

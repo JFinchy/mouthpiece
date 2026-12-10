@@ -221,6 +221,9 @@ pub struct Formatted {
     /// The whole dictation was "scratch that" / "undo that": no text, the
     /// caller undoes the last paste instead.
     pub undo_last: bool,
+    /// The whole dictation was "fix paste, …": no text, the caller edits
+    /// the last paste instead (see `paste_edit.rs`).
+    pub paste_edit: Option<crate::paste_edit::Edit>,
     pub features_used: Vec<String>,
     pub spoken_words: Option<u32>,
     /// Time spent waiting on the LLM, if it was called.
@@ -293,7 +296,8 @@ pub fn format_in_project(
     // A standalone "scratch that" undoes the last paste. Checked first, on
     // the raw transcript: backtrack (below) only handles the mid-sentence
     // form and leaves a lone trigger as text.
-    if crate::undo::is_undo_command(&text) {
+    let undo_on = !cfg.paste_edits_off.iter().any(|id| id == "undo");
+    if undo_on && crate::undo::is_undo_command(&text) {
         return Formatted {
             text: String::new(),
             mode_label: "undo".to_string(),
@@ -302,7 +306,26 @@ pub fn format_in_project(
             attach_error: false,
             attachments: Vec::new(),
             undo_last: true,
+            paste_edit: None,
             features_used: vec!["undo".to_string()],
+            spoken_words: Some(0),
+            llm_ms: None,
+            unrefined: None,
+        };
+    }
+    // "Fix paste, delete all after …": also the whole dictation, also on
+    // the raw transcript, so spoken punctuation in the edit stays words.
+    if let Some(edit) = crate::paste_edit::parse(&text, &cfg.paste_edits_off) {
+        return Formatted {
+            text: String::new(),
+            mode_label: "paste edit".to_string(),
+            press_enter: false,
+            append_clipboard: false,
+            attach_error: false,
+            attachments: Vec::new(),
+            undo_last: false,
+            features_used: vec!["paste_edit".to_string()],
+            paste_edit: Some(edit),
             spoken_words: Some(0),
             llm_ms: None,
             unrefined: None,
@@ -635,6 +658,7 @@ pub fn format_in_project(
         attach_error: should_attach_error,
         attachments,
         undo_last: false,
+        paste_edit: None,
         features_used,
         spoken_words,
         llm_ms,

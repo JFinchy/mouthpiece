@@ -196,6 +196,18 @@ built yet.
   submitted), never Ctrl+U. If the app changed or it can't be done
   safely, nothing is sent and the widget says "Couldn't undo safely
   here". Mid-sentence "scratch that" is still Backtrack.
+- **Fix paste** (2026-12-09) — start a dictation with "fix paste" to edit
+  the last paste: delete everything after / from / before some words,
+  delete or replace a word or phrase, wrap it in backticks, quotes or a
+  code block, or change its casing. Same safety rules as "scratch that"
+  (same app, 30 s in editors, 15 s for short single-line terminal pastes
+  that weren't sent): editors get Cmd+Z and the new text, terminals get
+  backspaces for only the part that changed, and new lines are refused
+  in terminals. Words match ignoring case and punctuation; misses say
+  what wasn't found. Edits chain. The pasted text is kept in memory only
+  for this, never logged. Settings → Clipboard lists every edit, with an
+  example on one running sentence and a switch each ("scratch that"
+  included). Logic in `paste_edit.rs`.
 
 ## History
 

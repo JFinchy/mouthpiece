@@ -181,6 +181,11 @@ pub struct AppConfig {
     /// How Compare mode starts and stops Superwhisper.
     #[serde(default)]
     pub compare_superwhisper_trigger: crate::compare::SuperwhisperTrigger,
+    /// Last-paste edits turned off in Settings -> Clipboard, by catalogue id
+    /// (`paste_edit::CATALOG`, "undo" being "scratch that"). All on by
+    /// default.
+    #[serde(default)]
+    pub paste_edits_off: Vec<String>,
     /// Learn recurring word-level fixes from History edits (see
     /// `corrections.rs`) and suggest them as vocabulary. On by default; the
     /// store only keeps the changed words, locally.
@@ -261,6 +266,7 @@ impl Default for AppConfig {
             ai_terms_enabled: true,
             compare_enabled: false,
             compare_superwhisper_trigger: Default::default(),
+            paste_edits_off: Vec::new(),
             learn_corrections: true,
             replacements: Vec::new(),
             agent_reply_shortcut: None,

@@ -5,10 +5,11 @@ import { shortcutLabel, type ShortcutConfig } from "../shortcut";
 import { type WaveformConfig } from "../waveformConfig";
 import { ReadinessPanel } from "./ReadinessPanel";
 import { type ReadinessFix } from "./readiness";
-import { IconAgent, IconBook, IconCards, IconChart, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconWave, IconWindow } from "./icons";
+import { IconAgent, IconBook, IconCards, IconChart, IconClipboard, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconWave, IconWindow } from "./icons";
 import { type ModelStatus } from "./shared";
 import { AgentsSection } from "./sections/agents";
 import { AboutSection, LogsSection, UpdatesSection } from "./sections/app";
+import { PasteEditsSection } from "./sections/clipboard";
 import { CompareSection } from "./sections/compare";
 import { DeviceSection, GeneralSection, ShortcutSection, VoiceCommandsSection } from "./sections/dictation";
 import { HistorySection } from "./sections/history";
@@ -26,6 +27,7 @@ export type PageId =
   | "voice"
   | "vocabulary"
   | "jargon"
+  | "clipboard"
   | "modes"
   | "llm"
   | "insights"
@@ -43,6 +45,7 @@ export const NAV: { id: PageId; label: string; icon: () => ReactElement }[] = [
   { id: "voice", label: "Voice", icon: IconWave },
   { id: "vocabulary", label: "Vocabulary", icon: IconBook },
   { id: "jargon", label: "Jargon", icon: IconCards },
+  { id: "clipboard", label: "Clipboard", icon: IconClipboard },
   { id: "modes", label: "Modes", icon: IconWindow },
   { id: "llm", label: "LLM", icon: IconCpu },
   { id: "insights", label: "Insights", icon: IconChart },
@@ -62,6 +65,7 @@ export const PAGE_TITLE: Record<PageId, string> = {
   voice: "Voice — Speech model & isolation",
   vocabulary: "Vocabulary",
   jargon: "Jargon — flash cards for terms and phrases",
+  clipboard: "Clipboard — fix the last paste by voice",
   modes: "Modes — app-aware formatting rules",
   llm: "LLM — local refinement",
   insights: "Insights — usage & feature adoption",
@@ -222,6 +226,7 @@ export function SidebarLayout({
               </>
             )}
             {page === "jargon" && <JargonSection />}
+            {page === "clipboard" && <PasteEditsSection />}
             {page === "modes" && <AppModesSection />}
             {page === "llm" && <LlmSection />}
             {page === "insights" && <InsightsSection />}
@@ -1145,6 +1150,7 @@ export function ChainLayout({
           {active === "output" && (
             <>
               <DeliverySection />
+              <PasteEditsSection />
               <WebhookSection />
               <div className="mb-4 border-t border-base-content/10 pt-3">
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide opacity-60">Coding agents</h3>
