@@ -199,6 +199,28 @@
     "expect_undo_last": true
   },
   {
+    "name": "fix paste is an edit of the last paste, not text",
+    "input": "Fix paste, delete all after the database.",
+    "mode": "cli",
+    "expect": "",
+    "expect_label": "paste edit",
+    "expect_undo_last": false
+  },
+  {
+    "name": "fix paste with a comma spoken in the edit stays an edit",
+    "input": "fix paste comma replace staging with production",
+    "mode": "plain",
+    "expect": "",
+    "expect_label": "paste edit"
+  },
+  {
+    "name": "prose starting with fix paste is still pasted",
+    "input": "Fix paste handling in the clipboard module.",
+    "mode": "plain",
+    "expect": "Fix paste handling in the clipboard module.",
+    "expect_undo_last": false
+  },
+  {
     "name": "scratch that mid-sentence is still a backtrack",
     "input": "Call the client at three scratch that four.",
     "mode": "plain",

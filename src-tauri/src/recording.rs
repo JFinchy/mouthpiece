@@ -683,6 +683,7 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
         attach_error: should_attach_error,
         attachments,
         undo_last,
+        paste_edit,
         features_used,
         spoken_words,
         llm_ms,
@@ -717,6 +718,15 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
             let _ = app.emit("transcript-copied", "Reply cancelled".to_string());
         } else {
             undo_last_paste(app);
+        }
+        return;
+    }
+    if let Some(edit) = paste_edit {
+        if ctx.capture.take().is_some() || ctx.reply_target.is_some() {
+            // Not pasted here, so there's nothing in front of us to edit.
+            let _ = app.emit("transcript-copied", "Nothing to fix here".to_string());
+        } else {
+            edit_last_paste(app, &edit);
         }
         return;
     }
@@ -1155,6 +1165,73 @@ fn undo_last_paste(app: &AppHandle) {
                 *state.last_paste.lock().unwrap() = None;
             }
             let _ = app.emit("transcript-copied", note.to_string());
+        }
+        Err(err) => {
+            let _ = app.emit("transcript-error", err);
+        }
+    }
+}
+
+/// "Fix paste, …" as a whole dictation: work out the edited text, then
+/// replace the last paste with it under `undo.rs`'s safety rules. Editors
+/// get Cmd+Z and the new text; terminals get backspaces for only the part
+/// that changed and the new ending (`paste_edit::terminal_steps`).
+fn edit_last_paste(app: &AppHandle, edit: &crate::paste_edit::Edit) {
+    use crate::undo::Plan;
+    let state = app.state::<RecordingState>();
+    let note = |text: String| {
+        let _ = app.emit("transcript-copied", text);
+    };
+    let last = state.last_paste.lock().unwrap().clone();
+    let frontmost = crate::app_detect::frontmost_bundle_id_blocking(app);
+    let plan = crate::undo::plan(
+        last.as_ref(),
+        frontmost.as_deref(),
+        std::time::Instant::now(),
+    );
+    crate::applog!("paste edit: {} plan={plan:?}", edit.id());
+    let Some(last) = last else {
+        return note("Nothing to fix".to_string());
+    };
+    if let Plan::Refuse(_) = plan {
+        return note("Couldn't fix the paste safely here".to_string());
+    }
+    let edited = match crate::paste_edit::apply(edit, &last.text) {
+        Ok(edited) => edited,
+        Err(miss) => return note(miss.note()),
+    };
+    let result = match plan {
+        Plan::CmdZ => crate::paste::send_undo().and_then(|()| {
+            // Let the undo land before the new paste.
+            std::thread::sleep(std::time::Duration::from_millis(80));
+            crate::paste::paste_text(&edited)
+        }),
+        Plan::Backspaces(_) => {
+            if edited.contains('\n') {
+                return note("Can't add new lines in a terminal".to_string());
+            }
+            let (erase, tail) = crate::paste_edit::terminal_steps(&last.text, &edited);
+            crate::paste::send_backspaces(erase).and_then(|()| {
+                if tail.is_empty() {
+                    Ok(())
+                } else {
+                    crate::paste::paste_text(&tail)
+                }
+            })
+        }
+        Plan::Refuse(_) => unreachable!("refused above"),
+    };
+    match result {
+        Ok(()) => {
+            // The edited text is now the last paste, so edits can chain and
+            // "scratch that" takes back the new version.
+            *state.last_paste.lock().unwrap() = Some(crate::undo::LastPaste::new(
+                &edited,
+                last.bundle_id.clone(),
+                false,
+                std::time::Instant::now(),
+            ));
+            note("Fixed the paste".to_string());
         }
         Err(err) => {
             let _ = app.emit("transcript-error", err);

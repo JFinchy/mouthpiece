@@ -13,6 +13,20 @@ import { emit } from "@tauri-apps/api/event";
 type Json = unknown;
 type Call = { cmd: string; args: Record<string, Json> | undefined };
 
+/// Mirrors `paste_edit::CATALOG`.
+const PASTE_EDITS = [
+      {"id": "undo", "name": "Take back the paste", "say": "Scratch that", "result": "(the paste is removed)", "description": "Also \"undo that\". Said on its own; mid-sentence it corrects what you're saying instead."},
+      {"id": "delete_after", "name": "Delete everything after", "say": "Fix paste, delete all after the tests", "result": "Deploy the staging build and run the tests", "description": "Keeps the words you name. Also \"delete everything after\". Uses the last place they appear."},
+      {"id": "delete_from", "name": "Delete from a word on", "say": "Fix paste, delete from then on", "result": "Deploy the staging build and run the tests,", "description": "Removes the words you name too. Also \"delete from … onward\"."},
+      {"id": "delete_before", "name": "Delete everything before", "say": "Fix paste, delete all before run", "result": "Run the tests, then ping the team.", "description": "Keeps the words you name. Uses the first place they appear."},
+      {"id": "remove", "name": "Delete a word or phrase", "say": "Fix paste, delete staging", "result": "Deploy the build and run the tests, then ping the team.", "description": "Also \"remove …\". Removes every place it appears."},
+      {"id": "replace", "name": "Replace a word or phrase", "say": "Fix paste, replace staging with production", "result": "Deploy the production build and run the tests, then ping the team.", "description": "Also \"change … to …\". Replaces every place it appears."},
+      {"id": "backticks", "name": "Wrap in backticks", "say": "Fix paste, wrap it in backticks", "result": "`Deploy the staging build and run the tests, then ping the team`", "description": "Inline code. Also \"make it code\"."},
+      {"id": "code_block", "name": "Make it a code block", "say": "Fix paste, make it a code block", "result": "```\nDeploy the staging build and run the tests, then ping the team.\n```", "description": "Not in terminals, where a new line could run a command."},
+      {"id": "wrap", "name": "Wrap in quotes or parentheses", "say": "Fix paste, wrap it in quotes", "result": "\"Deploy the staging build and run the tests, then ping the team.\"", "description": "Also \"wrap it in parentheses\"."},
+      {"id": "recase", "name": "Change the casing", "say": "Fix paste, snake case", "result": "deploy_the_staging_build_and_run_the_tests_then_ping_the_team", "description": "Snake, camel, Pascal, kebab, constant or title case. Also \"make it camel case\"."},
+];
+
 export type Scenario = {
   readiness?: { id: string; level: "ok" | "warn" | "error"; title: string; detail: string; fix: string | null }[];
   devices?: string[];
@@ -143,6 +157,7 @@ function initialState(scenario: Scenario) {
     projectNames: true,
     aiTerms: true,
     compareEnabled: false,
+    pasteEditsOff: [] as string[],
     compareTrigger: "link",
     jargon: [
       { id: "c1", term: "Blast radius", aka: [], definition: "How much breaks when something fails.", tags: [], level: 0, due: 0, reviews: 0, lapses: 0, added: 0 },
@@ -415,6 +430,16 @@ export function installMockBackend() {
     },
     listen_jargon_explanation: () => scenario.jargonHeard ?? "It's how much of the system breaks when one thing fails.",
     grade_jargon_explanation: () => scenario.jargonGrade ?? { score: 2, feedback: "Spot on: you named the spread of damage." },
+    get_paste_edits: () => ({
+      example_paste: "Deploy the staging build and run the tests, then ping the team.",
+      edits: PASTE_EDITS.map((e) => ({ ...e, enabled: !state.pasteEditsOff.includes(e.id) })),
+    }),
+    set_paste_edit_enabled: (args) => {
+      const id = args.id as string;
+      state.pasteEditsOff = state.pasteEditsOff.filter((off) => off !== id);
+      if (!args.enabled) state.pasteEditsOff.push(id);
+      return null;
+    },
     get_compare_settings: () => ({
       enabled: state.compareEnabled,
       superwhisper_trigger: state.compareTrigger,

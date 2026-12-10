@@ -22,7 +22,8 @@
 //!   was submitted with "press enter", too much time passed): do nothing
 //!   and say so.
 //!
-//! The record keeps only a length, never the pasted text.
+//! The record keeps the pasted text in memory only, for "fix paste"
+//! (`paste_edit.rs`); it is never logged or written to disk.
 
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,8 @@ pub fn is_undo_command(text: &str) -> bool {
 /// What the last paste looked like, captured when it happened.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LastPaste {
+    /// In memory only, for "fix paste"; never logged.
+    pub text: String,
     pub bundle_id: Option<String>,
     pub chars: usize,
     pub multiline: bool,
@@ -58,6 +61,7 @@ pub struct LastPaste {
 impl LastPaste {
     pub fn new(text: &str, bundle_id: Option<String>, submitted: bool, at: Instant) -> Self {
         Self {
+            text: text.to_string(),
             bundle_id,
             chars: text.chars().count(),
             multiline: text.contains('\n'),

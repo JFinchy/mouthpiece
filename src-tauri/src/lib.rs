@@ -39,6 +39,7 @@ mod models;
 mod modes;
 mod names;
 mod paste;
+mod paste_edit;
 mod pauses;
 mod pipeline;
 mod privacy;
@@ -458,6 +459,8 @@ pub fn run() {
             ai_terms::get_ai_terms,
             ai_terms::get_ai_terms_enabled,
             ai_terms::set_ai_terms_enabled,
+            paste_edit::get_paste_edits,
+            paste_edit::set_paste_edit_enabled,
             compare::get_compare_settings,
             compare::set_compare_enabled,
             compare::set_compare_superwhisper_trigger,
