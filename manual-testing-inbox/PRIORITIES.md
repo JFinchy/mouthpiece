@@ -6,6 +6,7 @@ place with a one-line note.
 
 ## Critical
 
+- [ ] Apple Vision OCR, opt-in clipboard Pockets, pasteboard privacy, likely-secret non-storage, self-copy suppression, Compare pause, shortcut conflicts, and History-lock enforcement - see `ocr-clipboard-pockets.md`
 - [ ] Cohere Nano speech model; Whisper still works beside it in the release build - see `cohere-nano.md`
 - [ ] Last words no longer dropped; Transcribing bar full width when the LLM is off - see `last-words-and-progress-bar.md`
 - [ ] Picking a mic (checklist, widget mid-recording, iPhone), hover menu in every style, error look, paused keys, Spaces - see `mic-picking-and-hover-menus.md`

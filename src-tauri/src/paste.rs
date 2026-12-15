@@ -17,10 +17,15 @@ pub fn accessibility_trusted() -> bool {
 /// used by the "copy only" setting, and doesn't need Accessibility
 /// permission since it never sends a synthetic keystroke.
 pub fn copy_text(text: &str) -> Result<(), String> {
-    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    clipboard
-        .set_text(text.to_string())
-        .map_err(|e| e.to_string())
+    crate::pasteboard::write_generated_text(text, Some(crate::pasteboard::GENERATED_SOURCE))
+        .map(|_| ())
+}
+
+/// Native copy for Settings pages whose window may not own browser clipboard
+/// focus. All application writes share the same generation/marker path.
+#[tauri::command(async)]
+pub fn copy_text_command(text: String) -> Result<(), String> {
+    copy_text(&text)
 }
 
 /// Copies `text` to the clipboard and simulates Cmd+V so it lands at the
@@ -48,9 +53,8 @@ pub fn paste_text(text: &str) -> Result<(), String> {
     let mut verified = false;
     for attempt in 0..5 {
         thread::sleep(Duration::from_millis(if attempt == 0 { 50 } else { 30 }));
-        let matches = arboard::Clipboard::new()
-            .and_then(|mut c| c.get_text())
-            .map(|current| current == text)
+        let matches = crate::pasteboard::read_text()
+            .map(|current| current.as_deref() == Some(text))
             .unwrap_or(false);
         if matches {
             verified = true;

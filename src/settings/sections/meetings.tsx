@@ -832,7 +832,7 @@ function MeetingList({
 
   function copy(id: string) {
     invoke<string>("read_meeting", { id })
-      .then((text) => navigator.clipboard.writeText(text))
+      .then((text) => invoke("copy_text_command", { text }))
       .then(() => {
         setCopied(id);
         if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);

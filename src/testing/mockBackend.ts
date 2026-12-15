@@ -49,6 +49,20 @@ export type Scenario = {
   agents?: Json[];
   /// History lock already turned on (and closed) when the page loads.
   historyLock?: boolean;
+  /// Clipboard history starts enabled in Settings.
+  clipboardEnabled?: boolean;
+  /// Modern macOS pasteboard behavior reported by Settings.
+  clipboardAccess?: "unsupported" | "default" | "ask" | "always_allow" | "always_deny";
+  /// Forces the reported capture status (paused_compare / storage_error).
+  clipboardStatus?: string;
+  /// Pocket shortcut registration fails with this message.
+  pocketShortcutError?: string;
+  ///Saved clips. Defaults to code, a pinned stack trace, and a sensitive marker.
+  clips?: { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[];
+  /// What Vision returns for file/clipboard OCR; null means no text found.
+  ocrText?: string | null;
+  /// OCR command fails with this message.
+  ocrError?: string;
   /// Saved meetings; defaults to one transcribed and one not.
   meetings?: { id: string; title: string; detail: string | null; state: string; text?: string }[];
   /// What Jargon's "Explain it aloud" hears, and the grade the model gives.
@@ -130,6 +144,45 @@ function initialState(scenario: Scenario) {
       },
     ],
     historyUnlocked: false,
+    clipboardEnabled: scenario.clipboardEnabled ?? false,
+    clipboardAccess: scenario.clipboardAccess ?? "always_allow",
+    clipboardRetentionDays: 7,
+    pocketShortcut: { meta: true, ctrl: true, alt: true, shift: true, code: "KeyC" },
+    pocketShortcutError: null as string | null,
+    clips: (scenario.clips ?? [
+      {
+        id: "clip-code",
+        created_ms: Date.now() - 120_000,
+        preview: "const answer = 42;",
+        source: { app_name: "Visual Studio Code", bundle_id: "com.microsoft.VSCode", declared: false },
+        pinned: false,
+        sensitive: false,
+        tags: ["Code"],
+        text: "const answer = 42;",
+      },
+      {
+        id: "clip-error",
+        created_ms: Date.now() - 60_000,
+        preview: "TypeError: checkout failed",
+        source: { app_name: "Terminal", bundle_id: "com.apple.Terminal", declared: false },
+        pinned: true,
+        sensitive: false,
+        tags: ["Error"],
+        text: "TypeError: checkout failed",
+      },
+      {
+        id: "clip-sensitive",
+        created_ms: Date.now() - 30_000,
+        preview: "Likely sensitive content · not stored",
+        source: null,
+        pinned: false,
+        sensitive: true,
+        tags: ["Sensitive"],
+      },
+    ]) as { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[],
+    ocrText: scenario.ocrText === undefined ? "function retry() {\n  return true;\n}" : scenario.ocrText,
+    copiedText: null as string | null,
+    combinedIds: [] as string[],
     logTranscripts: false,
     copyOnly: false,
     pressEnter: false,
@@ -837,6 +890,140 @@ export function installMockBackend() {
     },
     get_log_transcripts: () => state.logTranscripts,
     set_log_transcripts: setter("logTranscripts", "enabled"),
+    // OCR + clipboard history/Pockets
+    choose_ocr_image: () => {
+      if (scenario.ocrError) throw scenario.ocrError;
+      return state.ocrText === null ? { text: "", source: "file" } : { text: state.ocrText, source: "file" };
+    },
+    read_clipboard_image: () => {
+      if (scenario.ocrError) throw scenario.ocrError;
+      return state.ocrText === null ? { text: "", source: "clipboard" } : { text: state.ocrText, source: "clipboard" };
+    },
+    copy_ocr_text: (args) => {
+      if (!String(args.text ?? "")) throw "There is no recognized text to copy.";
+      state.copiedText = String(args.text);
+      return null;
+    },
+    cancel_ocr: () => null,
+    copy_text_command: (args) => {
+      state.copiedText = String(args.text ?? "");
+      return null;
+    },
+    get_clipboard_settings: () => {
+      const status = scenario.clipboardStatus ?? (!state.clipboardEnabled
+        ? "disabled"
+        : state.clipboardAccess === "always_deny" ? "denied"
+        : state.clipboardAccess === "always_allow" || state.clipboardAccess === "unsupported" ? "capturing"
+        : "permission_needed");
+      return {
+        enabled: state.clipboardEnabled,
+        retention_days: state.clipboardRetentionDays,
+        shortcut: { ...state.pocketShortcut },
+        shortcut_error: state.pocketShortcutError,
+        access: state.clipboardAccess,
+        status,
+        entries: state.clips.length,
+        pinned: state.clips.filter((clip) => clip.pinned).length,
+        text_bytes: state.clips.reduce((sum, clip) => sum + (clip.text?.length ?? 0), 0),
+      };
+    },
+    set_clipboard_history_enabled: (args) => {
+      state.clipboardEnabled = Boolean(args.enabled);
+      return null;
+    },
+    set_clipboard_retention_days: (args) => {
+      state.clipboardRetentionDays = Number(args.days);
+      return null;
+    },
+    request_clipboard_access: () => {
+      const handled = handlers.get_clipboard_settings({});
+      return handled;
+    },
+    open_clipboard_access_settings: () => null,
+    list_clipboard_entries: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const query = String(args.query ?? "").trim().toLowerCase();
+      const clips = state.clips
+        .filter((clip) => !query || clip.preview.toLowerCase().includes(query) || clip.tags.join(" ").toLowerCase().includes(query) || (clip.source?.app_name.toLowerCase().includes(query) ?? false) || (clip.source?.bundle_id.toLowerCase().includes(query) ?? false))
+        .sort((a, b) => b.created_ms - a.created_ms || a.id.localeCompare(b.id));
+      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags] }));
+    },
+    add_pocket_from_clipboard: () => {
+      if (historyLocked()) throw "History is locked.";
+      const existing = state.clips.find((clip) => clip.id === "clip-current");
+      if (existing) {
+        existing.pinned = true;
+        return { status: "already_in_pocket", id: existing.id };
+      }
+      state.clips.unshift({
+        id: "clip-current",
+        created_ms: Date.now(),
+        preview: "Current clipboard clip",
+        source: { app_name: "Terminal", bundle_id: "com.apple.Terminal", declared: false },
+        pinned: true,
+        sensitive: false,
+        tags: ["Text"],
+        text: "Current clipboard clip",
+      });
+      void emit("clipboard-changed", null);
+      return { status: "added", id: "clip-current" };
+    },
+    copy_clipboard_entry: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const clip = state.clips.find((entry) => entry.id === args.id);
+      if (clip?.sensitive) throw "Sensitive content was not stored and cannot be copied.";
+      if (!clip?.text) throw "That clip has no stored text.";
+      state.copiedText = clip.text;
+      return null;
+    },
+    set_clipboard_entry_pinned: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const clip = state.clips.find((entry) => entry.id === args.id);
+      if (!clip) throw "That clip no longer exists.";
+      if (clip.sensitive && args.pinned) throw "Sensitive content can't be pinned.";
+      clip.pinned = Boolean(args.pinned);
+      return null;
+    },
+    delete_clipboard_entry: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const before = state.clips.length;
+      state.clips = state.clips.filter((clip) => clip.id !== args.id);
+      if (state.clips.length === before) throw "That clip no longer exists.";
+      return null;
+    },
+    clear_clipboard_entries: () => {
+      if (historyLocked()) throw "History is locked.";
+      state.clips = [];
+      void emit("clipboard-changed", null);
+      return null;
+    },
+    copy_clipboard_entries: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const ids = (args.ids as string[]) ?? [];
+      const selected = ids
+        .map((id) => state.clips.find((clip) => clip.id === id))
+        .filter((clip): clip is NonNullable<typeof clip> => Boolean(clip?.text));
+      if (selected.length !== ids.length) throw "A selected clip no longer exists. Refresh and try again.";
+      state.combinedIds = ids;
+      selected.sort((a, b) => a.created_ms - b.created_ms);
+      state.copiedText = selected.map((clip) => clip.text).join("\n\n");
+      return null;
+    },
+    get_pocket_shortcut: () => ({ ...state.pocketShortcut }),
+    set_pocket_shortcut: (args) => {
+      if (scenario.pocketShortcutError) throw scenario.pocketShortcutError;
+      const next = args.newCfg as typeof state.pocketShortcut;
+      const clashesWithPushToTalk =
+        next.meta && !next.ctrl && !next.alt && next.shift && next.code === "Space";
+      const clashesWithPasteAsIs =
+        next.meta && !next.ctrl && next.alt && next.shift && next.code === "Space";
+      if (clashesWithPushToTalk || clashesWithPasteAsIs) {
+        throw "That clashes with push-to-talk or paste-as-is.";
+      }
+      state.pocketShortcut = next;
+      state.pocketShortcutError = null;
+      return { ...state.pocketShortcut };
+    },
     reprocess_history_text: (args) => String(args.text),
     update_history_entry_text: (args) => {
       state.history = state.history.map((h) => (h.timestamp_ms === args.timestampMs ? { ...h, text: String(args.text) } : h));

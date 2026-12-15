@@ -4515,6 +4515,7 @@ dependencies = [
  "tauri-plugin-updater",
  "transcribe-cpp",
  "ureq",
+ "uuid",
  "whisper-rs",
 ]
 

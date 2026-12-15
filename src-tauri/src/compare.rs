@@ -24,6 +24,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -61,10 +62,28 @@ pub struct Ours {
     pub latency_ms: Option<u64>,
 }
 
+/// Owned by `Run`: dropping it (overwrite, discard, collector finish, or
+/// panic unwind) releases the active-run count exactly once, saturating at
+/// zero so an imbalance can never wrap the counter or wedge capture.
+struct ActiveRunGuard(AppHandle);
+
+impl Drop for ActiveRunGuard {
+    fn drop(&mut self) {
+        if let Some(state) = self.0.try_state::<CompareState>() {
+            let _ = state
+                .active_runs
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+                    Some(count.saturating_sub(1))
+                });
+        }
+    }
+}
+
 struct Run {
     started: chrono::DateTime<chrono::Utc>,
     superwhisper: bool,
     flow: bool,
+    _guard: ActiveRunGuard,
 }
 
 /// A stopped run waiting for Mouthpiece's result.
@@ -77,6 +96,15 @@ struct Claim {
 pub struct CompareState {
     run: Mutex<Option<Run>>,
     claim: Mutex<Option<Claim>>,
+    /// Number of comparison collectors still running, including the window
+    /// after Mouthpiece's own result is claimed while the other apps paste
+    /// and restore the clipboard. Clipboard history pauses for all of it.
+    active_runs: AtomicU64,
+}
+
+pub fn capture_suppressed(app: &AppHandle) -> bool {
+    app.try_state::<CompareState>()
+        .is_some_and(|state| state.active_runs.load(Ordering::SeqCst) > 0)
 }
 
 fn installed(path: &str) -> bool {
@@ -250,15 +278,19 @@ pub fn on_start(app: &AppHandle, cfg: &crate::config::AppConfig) {
         return;
     }
     crate::applog!("compare: starting Superwhisper={superwhisper} Wispr Flow={flow_on}");
+    state.active_runs.fetch_add(1, Ordering::SeqCst);
     trigger_all(
         superwhisper.then_some(cfg.compare_superwhisper_trigger),
         flow_on,
         true,
     );
+    // Overwriting an orphaned Run drops its guard first (decrement), then
+    // this assignment stores the new guard — the count stays balanced.
     *state.run.lock().unwrap() = Some(Run {
         started: chrono::Utc::now(),
         superwhisper,
         flow: flow_on,
+        _guard: ActiveRunGuard(app.clone()),
     });
 }
 
@@ -277,6 +309,7 @@ pub fn on_stop(app: &AppHandle, audio: Option<&Path>, discarded: bool) {
         false,
     );
     if discarded {
+        // `run` (and its guard) drops here.
         return;
     }
     let dir = match comparisons_dir(app) {
@@ -306,6 +339,8 @@ pub fn on_stop(app: &AppHandle, audio: Option<&Path>, discarded: bool) {
     });
     let stopped = Instant::now();
     std::thread::spawn(move || {
+        // `run` is owned by this thread; its guard releases the active-run
+        // count when the collector ends or unwinds.
         let ours = rx.recv_timeout(OURS_TIMEOUT).ok();
         let raw = raw.lock().unwrap().take();
         let deadline = stopped + THEIRS_TIMEOUT;

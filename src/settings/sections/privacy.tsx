@@ -71,7 +71,7 @@ export function useHistoryLock() {
 
 type Lock = ReturnType<typeof useHistoryLock>;
 
-export function LockedHistory({ lock }: { lock: Lock }) {
+export function LockedHistory({ lock, subject = "your transcripts" }: { lock: Lock; subject?: string }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-md bg-base-100 px-4 py-8 text-center" data-testid="history-locked">
       <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" className="opacity-60">
@@ -84,7 +84,7 @@ export function LockedHistory({ lock }: { lock: Lock }) {
         />
       </svg>
       <p className="text-sm font-medium">History is locked</p>
-      <p className="max-w-xs text-xs opacity-60">Confirm it's you with Touch ID or your Mac password to see your transcripts.</p>
+      <p className="max-w-xs text-xs opacity-60">Confirm it's you with Touch ID or your Mac password to see {subject}.</p>
       <button className="btn btn-primary btn-sm mt-1" onClick={lock.unlock} disabled={lock.busy}>
         {lock.busy ? <span className="loading loading-spinner loading-xs" /> : "Unlock History"}
       </button>

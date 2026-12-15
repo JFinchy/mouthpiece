@@ -90,6 +90,97 @@ pub fn to_shortcut(cfg: &ShortcutConfig) -> Result<Shortcut, String> {
     Ok(Shortcut::new(Some(modifiers), code))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Owner {
+    PushToTalk,
+    AgentReply,
+    Pocket,
+}
+
+/// One collision check for every persistent shortcut owner, plus the Escape
+/// chords reserved temporarily during recording. Registration success alone
+/// isn't a conflict check: foreground apps may use the same menu chord.
+pub fn validate_shortcut_available(
+    app: &AppHandle,
+    candidate: &ShortcutConfig,
+    owner: Owner,
+) -> Result<(), String> {
+    let candidate = to_shortcut(candidate)?;
+    if owner != Owner::PushToTalk
+        && (candidate == crate::discard::escape() || candidate == crate::discard::resume_key())
+    {
+        return Err("Esc and Shift-Esc are reserved while a dictation is active.".to_string());
+    }
+    if owner != Owner::PushToTalk {
+        if let Some(state) = app.try_state::<PushToTalkState>() {
+            let main = state.current.lock().unwrap().clone();
+            if [main.clone(), skip_variant(&main)]
+                .iter()
+                .filter_map(|cfg| to_shortcut(cfg).ok())
+                .any(|shortcut| shortcut == candidate)
+            {
+                return Err("That clashes with push-to-talk or paste-as-is.".to_string());
+            }
+        }
+    }
+    if owner != Owner::AgentReply {
+        if let Some(agents) = app.try_state::<crate::agents::AgentState>() {
+            if agents.is_reply_shortcut(&candidate) {
+                return Err("That clashes with the reply-to-agent shortcut.".to_string());
+            }
+        }
+    }
+    if owner != Owner::Pocket {
+        if let Some(pockets) = app.try_state::<crate::pockets::PocketState>() {
+            if pockets.is_pocket_shortcut(&candidate) {
+                return Err("That clashes with the Add to Pocket shortcut.".to_string());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn register_pocket(app: &AppHandle, cfg: &ShortcutConfig) -> Result<(), String> {
+    validate_shortcut_available(app, cfg, Owner::Pocket)?;
+    let shortcut = to_shortcut(cfg)?;
+    if app.global_shortcut().is_registered(shortcut) {
+        return Ok(());
+    }
+    app.global_shortcut()
+        .register(shortcut)
+        .map_err(|e| format!("Add to Pocket shortcut isn't available: {e}"))
+}
+
+pub fn unregister_pocket(app: &AppHandle, cfg: &ShortcutConfig) {
+    if let Ok(shortcut) = to_shortcut(cfg) {
+        if app.global_shortcut().is_registered(shortcut) {
+            let _ = app.global_shortcut().unregister(shortcut);
+        }
+    }
+}
+
+/// Registers the new chord before dropping the old one. Failure leaves the
+/// previous Pocket shortcut fully operational and nothing is persisted.
+pub fn replace_pocket_registration(
+    app: &AppHandle,
+    old: &ShortcutConfig,
+    new: &ShortcutConfig,
+) -> Result<(), String> {
+    let old_shortcut = to_shortcut(old)?;
+    let new_shortcut = to_shortcut(new)?;
+    if old_shortcut == new_shortcut {
+        return Ok(());
+    }
+    validate_shortcut_available(app, new, Owner::Pocket)?;
+    app.global_shortcut()
+        .register(new_shortcut)
+        .map_err(|e| format!("Add to Pocket shortcut isn't available: {e}"))?;
+    if app.global_shortcut().is_registered(old_shortcut) {
+        let _ = app.global_shortcut().unregister(old_shortcut);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_shortcut(state: State<PushToTalkState>) -> ShortcutConfig {
     state.current.lock().unwrap().clone()
@@ -102,19 +193,10 @@ pub fn set_shortcut(
     state: State<PushToTalkState>,
 ) -> Result<ShortcutConfig, String> {
     let new_shortcut = to_shortcut(&new_cfg)?;
-    // Same check `set_agent_reply_shortcut` makes from the other side: the
-    // shortcut and its paste-as-is variant both have to be free.
-    if let Some(agents) = app.try_state::<crate::agents::AgentState>() {
-        let clash = [new_cfg.clone(), skip_variant(&new_cfg)]
-            .iter()
-            .filter_map(|c| to_shortcut(c).ok())
-            .any(|s| agents.is_reply_shortcut(&s));
-        if clash {
-            return Err(
-                "That clashes with the reply-to-agent shortcut. Pick a different one.".to_string(),
-            );
-        }
-    }
+    validate_shortcut_available(&app, &new_cfg, Owner::PushToTalk)?;
+    // The derived paste-as-is chord must also be free. Check it as the same
+    // owner so the base push-to-talk chord doesn't clash with itself.
+    validate_shortcut_available(&app, &skip_variant(&new_cfg), Owner::PushToTalk)?;
 
     let mut current = state.current.lock().unwrap();
     // The old shortcut may never have registered (see `register_initial`),
@@ -145,9 +227,7 @@ pub fn set_shortcut(
     *state.error.lock().unwrap() = None;
     let _ = app.emit("shortcut-changed", &new_cfg);
 
-    let mut cfg = config::load(&app);
-    cfg.shortcut = Some(new_cfg.clone());
-    let _ = config::save(&app, &cfg);
+    let _ = config::update(&app, |cfg| cfg.shortcut = Some(new_cfg.clone()));
 
     Ok(new_cfg)
 }

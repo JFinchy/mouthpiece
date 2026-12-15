@@ -47,10 +47,9 @@ pub fn strip_suffix_ignore_case<'a>(text: &'a str, phrase: &str) -> Option<&'a s
 /// there's nothing sensible to append, and the caller falls back to
 /// leaving `formatted` unchanged rather than pasting a Rust error string.
 pub fn read_clipboard_text() -> Option<String> {
-    arboard::Clipboard::new()
-        .ok()?
-        .get_text()
+    crate::pasteboard::read_text()
         .ok()
+        .flatten()
         .filter(|s| !s.is_empty())
 }
 

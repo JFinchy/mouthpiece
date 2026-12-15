@@ -144,7 +144,7 @@ function ModePlayground({ mode, index }: { mode: ModeDefinition; index: number }
 
   function copyOutput() {
     if (!result?.output) return;
-    navigator.clipboard?.writeText(result.output).then(
+    invoke("copy_text_command", { text: result.output }).then(
       () => {
         setCopied(true);
         if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);

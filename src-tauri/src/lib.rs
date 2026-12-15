@@ -40,10 +40,13 @@ mod mic_usage;
 mod models;
 mod modes;
 mod names;
+mod ocr;
 mod paste;
 mod paste_edit;
+mod pasteboard;
 mod pauses;
 mod pipeline;
+mod pockets;
 mod privacy;
 mod project;
 mod punctuation;
@@ -403,6 +406,14 @@ pub fn run() {
                         agents::reply_hotkey(app);
                         return;
                     }
+                    if event.state == PressState::Pressed
+                        && app
+                            .try_state::<pockets::PocketState>()
+                            .is_some_and(|pockets| pockets.is_pocket_shortcut(triggered))
+                    {
+                        pockets::pocket_hotkey(app, false);
+                        return;
+                    }
                     let state = app.state::<PushToTalkState>();
                     let cfg = state.current.lock().unwrap().clone();
                     if let Ok(expected) = shortcut::to_shortcut(&cfg) {
@@ -464,6 +475,25 @@ pub fn run() {
             ai_terms::set_ai_terms_enabled,
             paste_edit::get_paste_edits,
             paste_edit::set_paste_edit_enabled,
+            paste::copy_text_command,
+            ocr::choose_ocr_image,
+            ocr::read_clipboard_image,
+            ocr::copy_ocr_text,
+            ocr::cancel_ocr,
+            pockets::get_clipboard_settings,
+            pockets::set_clipboard_history_enabled,
+            pockets::set_clipboard_retention_days,
+            pockets::request_clipboard_access,
+            pockets::open_clipboard_access_settings,
+            pockets::list_clipboard_entries,
+            pockets::add_pocket_from_clipboard,
+            pockets::copy_clipboard_entry,
+            pockets::set_clipboard_entry_pinned,
+            pockets::delete_clipboard_entry,
+            pockets::clear_clipboard_entries,
+            pockets::copy_clipboard_entries,
+            pockets::get_pocket_shortcut,
+            pockets::set_pocket_shortcut,
             compare::get_compare_settings,
             compare::set_compare_enabled,
             compare::set_compare_superwhisper_trigger,
@@ -609,6 +639,7 @@ pub fn run() {
             );
             lifecycle::spawn_watchers();
             rename::move_login_item(app.handle());
+            pasteboard::init(app.handle());
 
             #[cfg(target_os = "macos")]
             {
@@ -630,6 +661,8 @@ pub fn run() {
             app.manage(shortcut::register_initial(app.handle(), shortcut_cfg));
 
             app.manage(agents::init(app.handle(), &saved_config));
+            app.manage(pockets::PocketState::new(&saved_config));
+            pockets::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));
             if saved_config.double_tap_fn_enabled {
@@ -880,6 +913,13 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
+            let add_pocket_item = MenuItem::with_id(
+                app,
+                "add_pocket",
+                "Add Clipboard to Pocket",
+                true,
+                None::<&str>,
+            )?;
             let toggle_widget =
                 MenuItem::with_id(app, "toggle_widget", "Show/Hide Widget", true, None::<&str>)?;
             let open_settings_item =
@@ -912,6 +952,7 @@ pub fn run() {
                     &toggle_recording_item,
                     &meeting_item,
                     &open_meetings_item,
+                    &add_pocket_item,
                     &toggle_widget,
                     &style_menu,
                     &open_settings_item,
@@ -942,6 +983,7 @@ pub fn run() {
                     "open_meetings" => {
                         let _ = open_meeting_in_settings(app.clone(), None);
                     }
+                    "add_pocket" => pockets::pocket_hotkey(app, true),
                     "toggle_widget" => {
                         if let Some(window) = app.get_webview_window("widget") {
                             let visible = window.is_visible().unwrap_or(false);

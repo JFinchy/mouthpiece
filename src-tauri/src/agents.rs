@@ -1225,16 +1225,13 @@ pub fn set_agent_reply_shortcut(
     app: AppHandle,
     new_cfg: ShortcutConfig,
     state: tauri::State<AgentState>,
-    push_to_talk: tauri::State<crate::shortcut::PushToTalkState>,
 ) -> Result<ShortcutConfig, String> {
     let new_shortcut = crate::shortcut::to_shortcut(&new_cfg)?;
-    let main = push_to_talk.current.lock().unwrap().clone();
-    let taken = [main.clone(), crate::shortcut::skip_variant(&main)]
-        .iter()
-        .any(|c| crate::shortcut::to_shortcut(c).is_ok_and(|s| s == new_shortcut));
-    if taken {
-        return Err("That is the push-to-talk shortcut. Pick a different one.".to_string());
-    }
+    crate::shortcut::validate_shortcut_available(
+        &app,
+        &new_cfg,
+        crate::shortcut::Owner::AgentReply,
+    )?;
 
     let mut current = state.shortcut.lock().unwrap();
     let old = crate::shortcut::to_shortcut(&current)
@@ -1255,9 +1252,9 @@ pub fn set_agent_reply_shortcut(
     drop(current);
     *state.shortcut_error.lock().unwrap() = None;
 
-    let mut cfg = config::load(&app);
-    cfg.agent_reply_shortcut = Some(new_cfg.clone());
-    let _ = config::save(&app, &cfg);
+    let _ = config::update(&app, |cfg| {
+        cfg.agent_reply_shortcut = Some(new_cfg.clone());
+    });
     Ok(new_cfg)
 }
 

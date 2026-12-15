@@ -4,6 +4,8 @@ use std::process::Command;
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         build_apple_speech();
+        build_macos_clipboard();
+        build_vision_ocr();
         check_transcribe_ggml_renamed();
     }
     tauri_build::build()
@@ -69,6 +71,60 @@ fn check_transcribe_ggml_renamed() {
         &escaped[..escaped.len().min(5)],
         PathBuf::from(&dir).display()
     );
+}
+
+/// Compiles native pasteboard snapshots/writes used by clipboard history and
+/// OCR. AppKit calls are dispatched to the main thread by `pasteboard.rs`.
+fn build_macos_clipboard() {
+    build_swift_library(
+        "swift/MacosClipboard.swift",
+        "MacosClipboard",
+        "macos_clipboard",
+        &["AppKit", "Foundation"],
+    );
+}
+
+/// Compiles `swift/VisionOCR.swift` into its own static library. Keeping it
+/// separate leaves Apple Speech untouched and lets OCR keep Vision's
+/// serial/cancellable worker lifetime independent.
+fn build_vision_ocr() {
+    build_swift_library(
+        "swift/VisionOCR.swift",
+        "VisionOCR",
+        "vision_ocr",
+        &["Vision", "ImageIO", "CoreGraphics", "Foundation"],
+    );
+}
+
+fn build_swift_library(source: &str, module_name: &str, library_name: &str, frameworks: &[&str]) {
+    println!("cargo:rerun-if-changed={source}");
+    println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
+
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    let arch = match std::env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+        "aarch64" => "arm64",
+        other => other,
+    }
+    .to_string();
+    let min = std::env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "12.0".into());
+    let target = format!("{arch}-apple-macosx{min}");
+    let status = Command::new("xcrun")
+        .args(["swiftc", "-emit-library", "-static", "-parse-as-library"])
+        .args(["-module-name", module_name, "-swift-version", "5", "-O"])
+        .args(["-target", &target, source, "-o"])
+        .arg(out.join(format!("lib{library_name}.a")))
+        .status()
+        .expect("couldn't run swiftc (install Xcode or its command line tools)");
+    assert!(status.success(), "swiftc failed to compile {source}");
+
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static={library_name}");
+    for framework in frameworks {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
+    for dir in swift_library_dirs(&target) {
+        println!("cargo:rustc-link-search=native={dir}");
+    }
 }
 
 /// Compiles `swift/AppleSpeech.swift` (macOS's on-device speech
