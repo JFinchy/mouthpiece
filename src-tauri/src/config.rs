@@ -225,6 +225,17 @@ pub struct AppConfig {
     /// default.
     #[serde(default)]
     pub paste_edits_off: Vec<String>,
+    /// Opt-in text clipboard history and Pockets (see `pockets.rs`). Off by
+    /// default; modern macOS also requires Always Allow for background reads.
+    #[serde(default)]
+    pub clipboard_history_enabled: bool,
+    /// Ordinary clipboard entries expire after this many days. Pinned Pocket
+    /// entries are bounded separately and kept until deleted.
+    #[serde(default = "crate::pockets::default_retention_days")]
+    pub clipboard_retention_days: u32,
+    /// Global Add current clipboard to Pocket chord. Defaults to Hyper-C.
+    #[serde(default)]
+    pub pocket_shortcut: Option<ShortcutConfig>,
     /// Learn recurring word-level fixes from History edits (see
     /// `corrections.rs`) and suggest them as vocabulary. On by default; the
     /// store only keeps the changed words, locally.
@@ -307,6 +318,9 @@ impl Default for AppConfig {
             compare_enabled: false,
             compare_superwhisper_trigger: Default::default(),
             paste_edits_off: Vec::new(),
+            clipboard_history_enabled: false,
+            clipboard_retention_days: crate::pockets::default_retention_days(),
+            pocket_shortcut: None,
             learn_corrections: true,
             replacements: Vec::new(),
             agent_reply_shortcut: None,
@@ -412,6 +426,18 @@ fn load_from(path: &Path) -> AppConfig {
 }
 
 static SAVE_LOCK: Mutex<()> = Mutex::new(());
+/// Serializes new read-modify-write settings so two quick Clipboard changes
+/// can't lose each other's unrelated fields. Legacy setters still use
+/// `load`/`save` directly; they don't participate in this lock.
+static UPDATE_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn update(app: &AppHandle, mutate: impl FnOnce(&mut AppConfig)) -> Result<AppConfig, String> {
+    let _guard = UPDATE_LOCK.lock().unwrap();
+    let mut cfg = load(app);
+    mutate(&mut cfg);
+    save(app, &cfg)?;
+    Ok(cfg)
+}
 
 pub fn save(app: &AppHandle, config: &AppConfig) -> Result<(), String> {
     save_to(&config_path(app)?, config)

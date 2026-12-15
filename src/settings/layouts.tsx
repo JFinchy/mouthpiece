@@ -9,7 +9,7 @@ import { IconAgent, IconBook, IconCards, IconChart, IconClipboard, IconClock, Ic
 import { type ModelStatus } from "./shared";
 import { AgentsSection } from "./sections/agents";
 import { AboutSection, LogsSection, UpdatesSection } from "./sections/app";
-import { PasteEditsSection } from "./sections/clipboard";
+import { ClipboardSection } from "./sections/clipboard";
 import { CompareSection } from "./sections/compare";
 import { DeviceSection, GeneralSection, ShortcutSection, VoiceCommandsSection } from "./sections/dictation";
 import { HistorySection } from "./sections/history";
@@ -65,7 +65,7 @@ export const PAGE_TITLE: Record<PageId, string> = {
   voice: "Voice — Speech model & isolation",
   vocabulary: "Vocabulary",
   jargon: "Jargon — flash cards for terms and phrases",
-  clipboard: "Clipboard — fix the last paste by voice",
+  clipboard: "Clipboard — OCR, pockets & paste edits",
   modes: "Modes — app-aware formatting rules",
   llm: "LLM — local refinement",
   insights: "Insights — usage & feature adoption",
@@ -226,7 +226,7 @@ export function SidebarLayout({
               </>
             )}
             {page === "jargon" && <JargonSection />}
-            {page === "clipboard" && <PasteEditsSection />}
+            {page === "clipboard" && <ClipboardSection />}
             {page === "modes" && <AppModesSection />}
             {page === "llm" && <LlmSection />}
             {page === "insights" && <InsightsSection />}
@@ -1150,7 +1150,7 @@ export function ChainLayout({
           {active === "output" && (
             <>
               <DeliverySection />
-              <PasteEditsSection />
+              <ClipboardSection />
               <WebhookSection />
               <div className="mb-4 border-t border-base-content/10 pt-3">
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide opacity-60">Coding agents</h3>

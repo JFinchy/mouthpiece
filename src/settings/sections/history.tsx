@@ -394,8 +394,7 @@ function HistoryContent() {
   }
 
   function copyEntry(entry: HistoryEntry) {
-    navigator.clipboard
-      .writeText(entry.text)
+    invoke("copy_text_command", { text: entry.text })
       .then(() => {
         setCopiedAt(entry.timestamp_ms);
         if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
@@ -589,9 +588,9 @@ function HistoryContent() {
   }
 
   function copyOriginal(entry: HistoryEntry) {
-    navigator.clipboard
-      .writeText(entry.original_text ?? "")
-      .catch((err) => notifyError("Couldn't copy to the clipboard", err));
+    invoke("copy_text_command", { text: entry.original_text ?? "" }).catch((err) =>
+      notifyError("Couldn't copy to the clipboard", err),
+    );
   }
 
   function useOriginal(entry: HistoryEntry) {
@@ -972,7 +971,7 @@ function HistoryContent() {
                         <div className="flex items-center gap-1.5">
                           <button
                             className="btn btn-ghost btn-xs"
-                            onClick={() => navigator.clipboard.writeText(reprocess.result ?? "")}
+                            onClick={() => invoke("copy_text_command", { text: reprocess.result ?? "" })}
                           >
                             Copy result
                           </button>

@@ -216,8 +216,7 @@ function CopyButton({ text, label, testId }: { text: string; label: string; test
       className="btn btn-xs"
       data-testid={testId}
       onClick={() =>
-        navigator.clipboard
-          .writeText(text)
+        invoke("copy_text_command", { text })
           .then(() => {
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
