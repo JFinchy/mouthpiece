@@ -45,6 +45,7 @@ mod ffi {
             board_name: *const u8,
             board_name_count: usize,
             include_generated: bool,
+            first_string_fallback: bool,
             out: *mut *mut u8,
             out_count: *mut usize,
         ) -> bool;
@@ -130,6 +131,13 @@ where
     T: Send + 'static,
 {
     use std::sync::atomic::Ordering;
+    // The I/O lock is taken only while the operation runs on the executing
+    // (main) thread, never while a worker waits for the hop, so a caller
+    // already on the main thread can't deadlock against a waiting worker.
+    let operation = move || {
+        let _guard = lock_io();
+        operation()
+    };
     // SAFETY: this only reads the current thread identity.
     if unsafe { ffi::mp_clipboard_is_main_thread() } {
         if cancel
@@ -192,9 +200,8 @@ where
     Err("Clipboard history needs macOS.".to_string())
 }
 
-fn with_io<T>(operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    let _guard = CLIPBOARD_IO.lock().unwrap();
-    operation()
+fn lock_io() -> std::sync::MutexGuard<'static, ()> {
+    CLIPBOARD_IO.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -217,11 +224,9 @@ pub fn access_behavior() -> AccessBehavior {
     // Shares the clipboard I/O lock like every other native access, and a
     // transient dispatch failure reads as "unknown — check again", never as
     // a false AlwaysDeny that tells the user capture was refused.
-    let answer = with_io(|| {
-        on_native(|| {
-            // SAFETY: no arguments; availability is handled on the Swift side.
-            unsafe { ffi::mp_clipboard_access_behavior() }
-        })
+    let answer = on_native(|| {
+        // SAFETY: no arguments; availability is handled on the Swift side.
+        unsafe { ffi::mp_clipboard_access_behavior() }
     });
     match answer {
         Ok(0) => AccessBehavior::Default,
@@ -239,14 +244,12 @@ pub fn change_count() -> Result<i64, String> {
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 fn change_count_for(board: Option<String>) -> Result<i64, String> {
-    with_io(|| {
-        on_native(move || {
-            let (pointer, count) = board
-                .as_ref()
-                .map_or((std::ptr::null(), 0), |name| (name.as_ptr(), name.len()));
-            // SAFETY: the optional board name outlives this synchronous call.
-            unsafe { ffi::mp_clipboard_change_count(pointer, count) }
-        })
+    on_native(move || {
+        let (pointer, count) = board
+            .as_ref()
+            .map_or((std::ptr::null(), 0), |name| (name.as_ptr(), name.len()));
+        // SAFETY: the optional board name outlives this synchronous call.
+        unsafe { ffi::mp_clipboard_change_count(pointer, count) }
     })
 }
 
@@ -280,12 +283,16 @@ impl Snapshot {
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub fn snapshot(include_generated: bool) -> Result<Snapshot, String> {
-    snapshot_for(None, include_generated)
+    snapshot_for(None, include_generated, false)
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-fn snapshot_for(board: Option<String>, include_generated: bool) -> Result<Snapshot, String> {
-    with_io(|| {
+fn snapshot_for(
+    board: Option<String>,
+    include_generated: bool,
+    first_string_fallback: bool,
+) -> Result<Snapshot, String> {
+    {
         on_native(move || {
             let (board_pointer, board_count) = board
                 .as_ref()
@@ -299,6 +306,7 @@ fn snapshot_for(board: Option<String>, include_generated: bool) -> Result<Snapsh
                     board_pointer,
                     board_count,
                     include_generated,
+                    first_string_fallback,
                     &mut pointer,
                     &mut count,
                 )
@@ -309,17 +317,25 @@ fn snapshot_for(board: Option<String>, include_generated: bool) -> Result<Snapsh
             }
             serde_json::from_slice::<Snapshot>(buffer.bytes()).map_err(|e| e.to_string())
         })?
-    })
+    }
 }
 
 /// Explicit user-originated text read. Generated values are allowed here;
-/// concealed/transient values are still refused by the native snapshot.
+/// concealed/transient values are still refused by the native snapshot. A
+/// multi-item clipboard falls back to its first string item here, unlike
+/// automatic Pockets capture, which treats that as ambiguous.
 pub fn read_text() -> Result<Option<String>, String> {
-    let snapshot = snapshot(true)?;
+    let snapshot = snapshot_for(None, true, true)?;
     if snapshot.status == SnapshotStatus::Unstable {
         return Err("The clipboard changed while it was being read. Try again.".to_string());
     }
     Ok(snapshot.coherent_text().map(str::to_string))
+}
+
+/// Self generations are meaningful for the General pasteboard only. Private
+/// named boards used by native tests have independent change-count spaces.
+fn should_track_generation(generated: bool, board: &Option<String>) -> bool {
+    generated && board.is_none()
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
@@ -330,11 +346,9 @@ fn write_text_with_options(
     concealed: bool,
     source: Option<String>,
 ) -> Result<i64, String> {
-    // Self generations are meaningful for the General pasteboard. Private
-    // named boards used by native tests have independent change-count spaces.
-    let track_generation = generated && board.is_none();
+    let track_generation = should_track_generation(generated, &board);
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let generation = with_io(|| {
+    let generation = {
         on_native_cancellable(
             move || {
                 let (board_pointer, board_count) = board
@@ -344,7 +358,7 @@ fn write_text_with_options(
                     .as_ref()
                     .map_or((std::ptr::null(), 0), |value| (value.as_ptr(), value.len()));
                 // SAFETY: all byte slices outlive this synchronous call.
-                unsafe {
+                let generation = unsafe {
                     ffi::mp_clipboard_write_text(
                         board_pointer,
                         board_count,
@@ -355,16 +369,19 @@ fn write_text_with_options(
                         source_pointer,
                         source_count,
                     )
+                };
+                // Recorded while the I/O lock is still held, so the monitor
+                // can't observe the new changeCount before it is remembered.
+                if track_generation && generation >= 0 {
+                    remember_generation(generation);
                 }
+                generation
             },
             Some(cancel),
         )
-    })?;
+    }?;
     if generation < 0 {
         return Err("The native clipboard write failed.".to_string());
-    }
-    if track_generation {
-        remember_generation(generation);
     }
     Ok(generation)
 }
@@ -387,7 +404,7 @@ pub fn read_image_bytes() -> Result<Vec<u8>, String> {
 
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 fn read_image_for(board: Option<String>) -> Result<Vec<u8>, String> {
-    with_io(|| {
+    {
         on_native(move || {
             let (board_pointer, board_count) = board
                 .as_ref()
@@ -416,7 +433,7 @@ fn read_image_for(board: Option<String>) -> Result<Vec<u8>, String> {
                 _ => Err("Couldn't decode the clipboard image.".to_string()),
             }
         })?
-    })
+    }
 }
 
 pub fn open_access_settings() -> Result<(), String> {
@@ -456,14 +473,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(change_count_for(Some(board.clone())).unwrap(), generation);
-        let snapshot = snapshot_for(Some(board), false).unwrap();
+        let snapshot = snapshot_for(Some(board), false, false).unwrap();
         assert_eq!(snapshot.coherent_text(), Some(text.as_str()));
         assert_eq!(
             snapshot.declared_source.as_deref(),
             Some("com.example.Editor")
         );
         assert!(!snapshot.remote);
-        assert!(!is_self_generation(generation));
+        // A private board's changeCount lives in its own space and must never
+        // be remembered as a General-pasteboard self write. Checked on the
+        // decision itself: the global list is shared with parallel tests.
+        assert!(!should_track_generation(
+            false,
+            &Some(board_name("unicode"))
+        ));
+        assert!(!should_track_generation(true, &Some(board_name("unicode"))));
+        assert!(should_track_generation(true, &None));
+        assert!(!should_track_generation(false, &None));
     }
 
     #[test]
@@ -486,10 +512,10 @@ mod tests {
         )
         .unwrap();
         assert!(generation >= 0);
-        let automatic = snapshot_for(Some(generated_board.clone()), false).unwrap();
+        let automatic = snapshot_for(Some(generated_board.clone()), false, false).unwrap();
         assert_eq!(automatic.status, SnapshotStatus::Excluded);
         assert_eq!(automatic.text, None);
-        let explicit = snapshot_for(Some(generated_board), true).unwrap();
+        let explicit = snapshot_for(Some(generated_board), true, false).unwrap();
         assert_eq!(explicit.coherent_text(), Some("generated"));
 
         let concealed_board = board_name("concealed");
@@ -501,7 +527,7 @@ mod tests {
             None,
         )
         .unwrap();
-        let concealed = snapshot_for(Some(concealed_board), true).unwrap();
+        let concealed = snapshot_for(Some(concealed_board), true, false).unwrap();
         assert_eq!(concealed.status, SnapshotStatus::Excluded);
         assert_eq!(concealed.text, None);
     }

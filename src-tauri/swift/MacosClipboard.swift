@@ -97,6 +97,7 @@ public func mpClipboardSnapshot(
     _ boardName: UnsafePointer<UInt8>?,
     _ boardNameCount: Int,
     _ includeGenerated: Bool,
+    _ firstStringFallback: Bool,
     _ out: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
     _ outCount: UnsafeMutablePointer<Int>?
 ) -> Bool {
@@ -129,12 +130,24 @@ public func mpClipboardSnapshot(
             ? items[0].string(forType: NSPasteboard.PasteboardType(sourceMarker))
             : nil
         // NSPasteboard.string(forType:) concatenates matching strings across
-        // items. Restrict v1 to one unambiguous item instead.
-        guard items.count == 1, let item = items.first else {
-            return finish(items.isEmpty ? "no_text" : "ambiguous")
-        }
-        guard let text = item.string(forType: .string), !text.isEmpty else {
+        // items. Automatic capture restricts itself to one unambiguous item;
+        // explicit reads (paste verification, "append clipboard") may fall
+        // back to the first item that carries a string.
+        let text: String
+        if items.count == 1, let only = items.first {
+            guard let value = only.string(forType: .string), !value.isEmpty else {
+                return finish("no_text")
+            }
+            text = value
+        } else if items.isEmpty {
             return finish("no_text")
+        } else if firstStringFallback {
+            guard let value = items.lazy.compactMap({ $0.string(forType: .string) })
+                .first(where: { !$0.isEmpty })
+            else { return finish("no_text") }
+            text = value
+        } else {
+            return finish("ambiguous")
         }
         return finish("text", text: text, declaredSource: declaredSource)
     }
@@ -221,20 +234,42 @@ public func mpClipboardReadImage(
         let items = board.pasteboardItems ?? []
         if excluded(items, includeGenerated: true) { return 2 }
         if items.contains(where: { hasMarker($0, fileURLMarker) }) { return 3 }
-        guard let image = NSImage(pasteboard: board) else { return 1 }
-        // Bound the work before TIFF/PNG conversion on the AppKit thread:
-        // reject representations over 24 megapixels up front.
         let maxPixels = 24_000_000
+        let maxBytes = 40 * 1024 * 1024
+        // Prefer the raw PNG bytes when present: no decode or re-encode.
+        if let raw = board.data(forType: .png) {
+            if raw.count > maxBytes { return 5 }
+            if let rep = NSBitmapImageRep(data: raw) {
+                let (pixels, overflow) = rep.pixelsWide.multipliedReportingOverflow(by: rep.pixelsHigh)
+                if overflow || pixels > maxPixels { return 5 }
+                return returnBytes(raw, out, outCount) ? 0 : 4
+            }
+        }
+        guard let image = NSImage(pasteboard: board) else { return 1 }
+        // Bound the work before TIFF/PNG conversion on the AppKit thread.
+        // Every representation counts (bitmap pixel size, or the point size
+        // for PDF/vector reps), and so does the image's own size.
+        func exceeds(_ width: Int, _ height: Int) -> Bool {
+            let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
+            return overflow || pixels > maxPixels
+        }
+        func clamp(_ value: CGFloat) -> Int {
+            value.isFinite ? Int(min(max(value.rounded(.up), 0), 1_000_000)) : 1_000_000
+        }
+        if exceeds(clamp(image.size.width), clamp(image.size.height)) { return 5 }
         for representation in image.representations {
-            guard let bitmap = representation as? NSBitmapImageRep else { continue }
-            let (pixels, overflow) = bitmap.pixelsWide.multipliedReportingOverflow(by: bitmap.pixelsHigh)
-            if overflow || pixels > maxPixels { return 5 }
+            if let bitmap = representation as? NSBitmapImageRep {
+                if exceeds(bitmap.pixelsWide, bitmap.pixelsHigh) { return 5 }
+            } else {
+                if exceeds(representation.pixelsWide, representation.pixelsHigh) { return 5 }
+                if exceeds(clamp(representation.size.width), clamp(representation.size.height)) { return 5 }
+            }
         }
         guard let tiff = image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:])
         else { return 1 }
-        if png.count > 40 * 1024 * 1024 { return 5 }
+        if png.count > maxBytes { return 5 }
         return returnBytes(png, out, outCount) ? 0 : 4
     }
 }

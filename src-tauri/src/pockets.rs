@@ -439,8 +439,9 @@ fn deterministic_tags(text: &str) -> Vec<String> {
     if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         push_tag(&mut tags, "URL");
     }
-    if regex::Regex::new(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
-        .unwrap()
+    static EMAIL: OnceLock<regex::Regex> = OnceLock::new();
+    if EMAIL
+        .get_or_init(|| regex::Regex::new(r"^[^\s@]+@[^\s@]+\.[^\s@]+$").unwrap())
         .is_match(trimmed)
     {
         push_tag(&mut tags, "Email");
@@ -699,6 +700,10 @@ fn capture_now(app: &AppHandle, automatic: bool, pin: bool) -> Result<CaptureOut
 
 fn monitor_loop(app: AppHandle, worker_generation: u64) {
     let mut last_tick = Instant::now();
+    // The access setting changes rarely; re-check every few seconds instead
+    // of hopping to the main thread on every 500 ms tick.
+    const ACCESS_TTL: Duration = Duration::from_secs(5);
+    let mut access: Option<(Instant, bool)> = None;
     loop {
         std::thread::sleep(POLL);
         let (enabled, generation, epoch) = {
@@ -723,7 +728,15 @@ fn monitor_loop(app: AppHandle, worker_generation: u64) {
                 crate::pasteboard::change_count().ok();
             continue;
         }
-        if !crate::pasteboard::access_behavior().allows_background() {
+        let allowed = match access {
+            Some((at, allowed)) if at.elapsed() < ACCESS_TTL => allowed,
+            _ => {
+                let allowed = crate::pasteboard::access_behavior().allows_background();
+                access = Some((Instant::now(), allowed));
+                allowed
+            }
+        };
+        if !allowed {
             if let Ok(count) = crate::pasteboard::change_count() {
                 *app.state::<PocketState>().last_change.lock().unwrap() = Some(count);
             }
