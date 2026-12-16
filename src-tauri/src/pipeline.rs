@@ -819,6 +819,45 @@ mod golden {
         }
     }
 
+    /// A 30-minute dictation is ~4,500 words. Every mode must deliver all of
+    /// it, and promptly (no quadratic pass).
+    #[test]
+    fn long_dictation_text_is_delivered_whole() {
+        let sentence = "So I was thinking we should, um, refactor the auth middleware and then run the migration script. ";
+        let input = sentence.repeat(300);
+        for mode in ["plain", "casual", "cli"] {
+            let cfg = AppConfig::default();
+            let settings = ResolvedSettings {
+                mode: behavior(mode),
+                stt_model: None,
+                llm_refinement: LlmRefinement::Off,
+                custom_instructions: None,
+                structure_long_prompts: false,
+            };
+            let refiner = FakeRefiner {
+                script: Some(ScriptedLlm::Error("down".into())),
+                calls: Cell::new(0),
+                vocabulary: Default::default(),
+            };
+            let started = std::time::Instant::now();
+            let out = format_in_project(
+                input.clone(),
+                &cfg,
+                &settings,
+                None,
+                true,
+                &refiner,
+                &mut |_| {},
+            );
+            assert!(
+                out.text.split_whitespace().count() > 4_000,
+                "{mode}: long dictation was cut to {} words",
+                out.text.split_whitespace().count()
+            );
+            assert!(started.elapsed().as_secs() < 5, "{mode}: too slow");
+        }
+    }
+
     #[test]
     fn pipeline_golden_cases() {
         let cases: Vec<Case> =
