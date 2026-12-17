@@ -134,8 +134,9 @@ fn write_all(app: &AppHandle, entries: &[HistoryEntry]) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
-/// Appends one entry — only called after a transcript actually got pasted,
-/// so history reflects what really reached the user, not failed attempts.
+/// Appends one entry — called after a transcript actually got pasted (the raw
+/// transcript is saved earlier as a safety net and replaced, see
+/// `replace_entry`).
 /// Returns the timestamp it stored the entry under, so a caller that wants
 /// to fill in `summary` afterward (see `set_entry_summary`) has a key to
 /// find it again without re-reading the whole file first.
@@ -144,20 +145,7 @@ pub fn append_entry(app: &AppHandle, new: NewEntry) -> u64 {
     let Ok(path) = history_path(app) else {
         return timestamp_ms;
     };
-    let original_text = new.original_text.filter(|o| *o != new.text);
-    let entry = HistoryEntry {
-        timestamp_ms,
-        text: new.text,
-        app_name: new.app_name,
-        mode: new.mode,
-        summary: None,
-        duration_ms: new.duration_ms,
-        features_used: new.features_used,
-        spoken_words: new.spoken_words,
-        latency_ms: new.latency_ms,
-        original_text,
-    };
-    let Ok(line) = serde_json::to_string(&entry) else {
+    let Ok(line) = serde_json::to_string(&build_entry(timestamp_ms, new)) else {
         return timestamp_ms;
     };
     let _guard = HISTORY_LOCK.lock().unwrap();
@@ -172,6 +160,56 @@ pub fn append_entry(app: &AppHandle, new: NewEntry) -> u64 {
         let _ = app.emit("history-updated", ());
     }
     timestamp_ms
+}
+
+fn build_entry(timestamp_ms: u64, new: NewEntry) -> HistoryEntry {
+    let original_text = new.original_text.filter(|o| *o != new.text);
+    HistoryEntry {
+        timestamp_ms,
+        text: new.text,
+        app_name: new.app_name,
+        mode: new.mode,
+        summary: None,
+        duration_ms: new.duration_ms,
+        features_used: new.features_used,
+        spoken_words: new.spoken_words,
+        latency_ms: new.latency_ms,
+        original_text,
+    }
+}
+
+/// Overwrites the entry saved early under `timestamp_ms` (the raw transcript
+/// kept as a safety net, see `stop_guard.rs`) with the final delivered one,
+/// so a dictation shows up once. If that entry is gone (the user deleted it
+/// meanwhile), the final one is appended instead. Keeps the timestamp.
+pub fn replace_entry(app: &AppHandle, timestamp_ms: u64, new: NewEntry) -> u64 {
+    {
+        let _guard = HISTORY_LOCK.lock().unwrap();
+        let mut entries = read_all(app);
+        if let Some(slot) = entries.iter_mut().find(|e| e.timestamp_ms == timestamp_ms) {
+            *slot = build_entry(timestamp_ms, new);
+            if write_all(app, &entries).is_ok() {
+                let _ = app.emit("history-updated", ());
+            }
+            return timestamp_ms;
+        }
+    }
+    append_entry(app, new)
+}
+
+/// Drops an entry by timestamp (no unlock check: this is the app undoing its
+/// own early save, not the user browsing History).
+pub fn remove_entry(app: &AppHandle, timestamp_ms: u64) {
+    let _guard = HISTORY_LOCK.lock().unwrap();
+    let entries = read_all(app);
+    let before = entries.len();
+    let kept: Vec<HistoryEntry> = entries
+        .into_iter()
+        .filter(|e| e.timestamp_ms != timestamp_ms)
+        .collect();
+    if kept.len() != before && write_all(app, &kept).is_ok() {
+        let _ = app.emit("history-updated", ());
+    }
 }
 
 /// Fills in a journal summary generated after the fact (see

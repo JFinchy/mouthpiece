@@ -58,6 +58,7 @@ mod shortcut;
 mod snippets;
 mod sounds;
 mod speaker_poller;
+mod stop_guard;
 mod structure;
 mod stt;
 mod syntax;

@@ -25,6 +25,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Long dictations can't vanish: post-stop panic guard, raw transcript saved to History and copied on failure, stop-path log lines - see `long-dictation.md`
 - [ ] Fix paste: edit the last paste by voice, and the Settings → Clipboard catalogue - see `fix-paste.md`
 - [ ] Apple Speech: macOS's on-device model as a speech model choice - see `apple-speech.md`
 - [ ] Drag the widget from anywhere, buttons included, without breaking clicks - see `widget-drag.md`
