@@ -163,6 +163,15 @@ Local Config Agent, vocabulary coaching, the iOS keyboard.
   Recommended as a validate-first spike on real hardware before building
   any Settings/download UI for it.
 
+- **Speech models after Cohere Nano** — sounds-like vocabulary correction
+  for prompt-less engines, a real-microphone accuracy pass (and whether
+  Cohere's 2B model earns a place), and possibly moving Whisper onto
+  transcribe.cpp. See BACKLOG.md, Research.
+- **Voice fingerprinting & barge-in** — tune the speaker-match threshold
+  from measured data, multi-clip enrolment, overlapping speech in
+  meetings, and barge-in if Mouthpiece starts speaking replies. See
+  BACKLOG.md, Research.
+
 ## Future state (from `PRODUCT_SPEC.md` §5, unchanged)
 
 The longer-term vision beyond push-to-talk dictation: continuous

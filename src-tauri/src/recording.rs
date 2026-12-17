@@ -7,6 +7,7 @@ use crate::capture::{CaptureController, Request, Transition, Trigger};
 use crate::modes;
 use crate::paste::paste_text;
 use crate::pipeline;
+use crate::stop_guard::{run_guarded, AppEffects, Rescue};
 use crate::stt::WhisperEngine;
 
 pub struct RecordingState {
@@ -115,7 +116,16 @@ fn stop_dictation(app: &AppHandle, state: &RecordingState) {
             let app = app.clone();
             std::thread::spawn(move || {
                 crate::discard::set_processing(&app, true);
-                transcribe_and_paste(&app, &path, stopped_at, live, reply, capture);
+                let audio_secs = crate::stt::wav_duration_ms(&path).map(|ms| ms / 1000);
+                crate::applog!(
+                    "stop: recording {}s, live chunking {}",
+                    audio_secs.map_or_else(|| "?".to_string(), |s| s.to_string()),
+                    if live.is_some() { "on" } else { "off" }
+                );
+                let rescue = Rescue::default();
+                run_guarded(&AppEffects(&app), &rescue, audio_secs, || {
+                    transcribe_and_paste(&app, &path, stopped_at, live, reply, capture, &rescue);
+                });
                 crate::compare::release(&app);
                 crate::discard::set_processing(&app, false);
                 // Raw voice recordings shouldn't accumulate in /tmp; history
@@ -411,6 +421,7 @@ fn transcribe_and_paste(
     live: Option<crate::live::LiveSession>,
     reply: Option<crate::agents::WaitingAgent>,
     capture: Option<crate::cli_server::Capture>,
+    rescue: &Rescue,
 ) {
     let state = app.state::<RecordingState>();
 
@@ -453,7 +464,18 @@ fn transcribe_and_paste(
         }
         Ok(samples) => {
             let outcome = live.and_then(|session| session.finish(samples.clone()));
-            match crate::live::plan_stop(samples.len(), outcome.as_ref()) {
+            let plan = crate::live::plan_stop(samples.len(), outcome.as_ref());
+            crate::applog!(
+                "stop: {:.1}s of audio, {} live chunks, tail={}, plan={}",
+                samples.len() as f32 / crate::stt::WHISPER_SAMPLE_RATE as f32,
+                outcome.as_ref().map_or(0, |o| o.texts.len()),
+                outcome.as_ref().is_some_and(|o| o.tail.is_some()),
+                match &plan {
+                    crate::live::StopPlan::Chunked => "chunked".to_string(),
+                    crate::live::StopPlan::WholeBuffer(why) => format!("whole buffer ({why})"),
+                }
+            );
+            match plan {
                 crate::live::StopPlan::Chunked => {
                     let outcome = outcome.expect("a chunked plan has an outcome");
                     transcribe_tail(app, &state, outcome, model_override.clone(), stopped_at)
@@ -470,7 +492,10 @@ fn transcribe_and_paste(
                 }
             }
         }
-        Err(err) => Err(err),
+        Err(err) => {
+            crate::applog!("stop: could not read the recording: {err}");
+            Err(err)
+        }
     };
 
     let stt_ms = Some(stt_started.elapsed().as_millis() as u64);
@@ -484,12 +509,15 @@ fn transcribe_and_paste(
             // a bug in one of those passes when a voice command misfires.
             crate::applog!("whisper: raw transcript={}", crate::logging::said(&text));
             crate::compare::note_raw(app, &text);
+            // Recoverable from here on, whatever happens to the rest.
+            rescue.record_raw(&crate::stop_guard::AppEffects(app), &text);
 
             let text = crate::stt::strip_non_speech(&text);
             if text.is_empty() {
                 crate::applog!(
                     "whisper: transcript was only non-speech annotations, nothing to paste"
                 );
+                // Nothing to rescue: it was never speech.
                 let _ = app.emit("transcript-error", "no speech detected".to_string());
                 crate::sounds::play(app, crate::sounds::Cue::Error);
                 return;
@@ -546,14 +574,21 @@ fn transcribe_and_paste(
                     reply_target: reply,
                     capture,
                     agent_app,
+                    rescue: Some(rescue),
                 },
+            );
+            crate::applog!(
+                "stop: done, {}ms after stop",
+                stopped_at.elapsed().as_millis()
             );
         }
         Ok(_) => {
+            crate::applog!("stop: speech-to-text returned an empty transcript");
             let _ = app.emit("transcript-error", "no speech detected".to_string());
             crate::sounds::play(app, crate::sounds::Cue::Error);
         }
         Err(err) => {
+            crate::applog!("stop: speech-to-text failed: {err}");
             let _ = app.emit("transcript-error", err);
             crate::sounds::play(app, crate::sounds::Cue::Error);
         }
@@ -657,6 +692,11 @@ pub(crate) struct TranscriptContext<'a> {
     /// The text goes to a terminal or editor (or an agent), where "attach
     /// the diff" and "look at this" are commands rather than prose.
     pub agent_app: bool,
+    /// Safety net for the raw transcript (see `stop_guard.rs`): a failed
+    /// delivery copies it to the clipboard, and the early History entry is
+    /// replaced by the final one. `None` where there is no raw stage
+    /// (ambient dictation).
+    pub rescue: Option<&'a Rescue>,
 }
 
 fn ms_or_dash(ms: Option<u64>) -> String {
@@ -706,6 +746,7 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
     );
 
     if undo_last {
+        crate::applog!("stop: \"scratch that\" command, nothing to deliver");
         if ctx.capture.take().is_some() {
             // Answering an agent's question: "scratch that" withdraws the
             // answer. Undoing would hit whatever app is in front.
@@ -722,6 +763,7 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
         return;
     }
     if let Some(edit) = paste_edit {
+        crate::applog!("stop: edit-last-paste command, nothing new to deliver");
         if ctx.capture.take().is_some() || ctx.reply_target.is_some() {
             // Not pasted here, so there's nothing in front of us to edit.
             let _ = app.emit("transcript-copied", "Nothing to fix here".to_string());
@@ -784,8 +826,9 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
     if let Some(capture) = ctx.capture.take() {
         let delivered = !formatted.is_empty() && capture.tx.send(formatted.clone()).is_ok();
         if delivered {
-            crate::history::append_entry(
+            save_final_entry(
                 app,
+                ctx.rescue,
                 crate::history::NewEntry {
                     text: formatted.clone(),
                     app_name: Some("Agent question".to_string()),
@@ -803,10 +846,13 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
                 "Sent to the agent that asked".to_string(),
             );
         } else {
-            let _ = app.emit(
-                "transcript-error",
-                "The agent stopped waiting for an answer".to_string(),
-            );
+            crate::applog!("stop: the agent stopped waiting for the answer");
+            let message = "The agent stopped waiting for an answer.";
+            let message = match ctx.rescue {
+                Some(rescue) => rescue.fail(&AppEffects(app), message, false),
+                None => message.to_string(),
+            };
+            let _ = app.emit("transcript-error", message);
             crate::sounds::play(app, crate::sounds::Cue::Error);
         }
         return;
@@ -824,6 +870,7 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
             },
         )
     {
+        crate::applog!("stop: saved for comparison instead of pasting");
         crate::sounds::play(app, crate::sounds::Cue::Done);
         let _ = app.emit(
             "transcript-copied",
@@ -854,8 +901,18 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
         .state::<crate::discard::DiscardState>()
         .cancel_requested()
     {
+        crate::applog!("stop: paste cancelled, copying instead");
         let notice = match crate::paste::copy_text(&formatted) {
             Ok(()) if !formatted.is_empty() => "Paste cancelled · copied to clipboard",
+            Err(err) if !formatted.is_empty() => {
+                crate::applog!("stop: copy after cancelled paste failed: {err}");
+                let message = match ctx.rescue {
+                    Some(rescue) => rescue.fail(&AppEffects(app), "Paste cancelled.", false),
+                    None => format!("Paste cancelled. {err}"),
+                };
+                let _ = app.emit("transcript-error", message);
+                return;
+            }
             _ => "Paste cancelled",
         };
         let _ = app.emit("transcript-copied", notice.to_string());
@@ -944,8 +1001,9 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
             // history, and neither should an empty "press enter
             // only" utterance with nothing to show.
             let timestamp_ms = if !formatted.is_empty() {
-                Some(crate::history::append_entry(
+                Some(save_final_entry(
                     app,
+                    ctx.rescue,
                     crate::history::NewEntry {
                         text: formatted.clone(),
                         app_name,
@@ -1024,9 +1082,35 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
             }
         }
         Err(err) => {
-            let _ = app.emit("transcript-error", err);
+            crate::applog!("stop: delivery failed: {err}");
+            // `paste_text` may have put the formatted text on the clipboard
+            // before failing; don't replace it with the raw transcript.
+            let clipboard_has_text = !copy_only
+                && !formatted.is_empty()
+                && crate::pasteboard::read_text()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|clip| clip == formatted);
+            let message = match ctx.rescue {
+                Some(rescue) => rescue.fail(&AppEffects(app), &err, clipboard_has_text),
+                None => err,
+            };
+            let _ = app.emit("transcript-error", message);
             crate::sounds::play(app, crate::sounds::Cue::Error);
         }
+    }
+}
+
+/// Saves the delivered text to History: over the raw transcript's early
+/// entry when there is one (so a dictation shows up once), else as a new entry.
+fn save_final_entry(
+    app: &AppHandle,
+    rescue: Option<&Rescue>,
+    entry: crate::history::NewEntry,
+) -> u64 {
+    match rescue.and_then(Rescue::delivered) {
+        Some(key) => crate::history::replace_entry(app, key, entry),
+        None => crate::history::append_entry(app, entry),
     }
 }
 

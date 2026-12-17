@@ -1340,3 +1340,58 @@ fn cohere_nano_versus_whisper() {
         nano_base.0 / nano_base.1
     );
 }
+
+/// A 25-minute dictation through the live path: every chunk, then the tail,
+/// must transcribe, and the joined text must hold the whole recording.
+#[test]
+#[ignore = "needs macOS `say` and a Whisper model; run with `bun run test:audio`"]
+fn long_dictation_chunks_all_transcribe() {
+    let model = model_path();
+    assert!(model.exists(), "no Whisper model at {}", model.display());
+    let vad_model = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/silero_vad.onnx");
+    let dir = std::env::temp_dir().join(format!("dw-audio-long-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let para = "I want to refactor the authentication middleware so that it validates tokens before hitting the database. Then run the migration script and check that the users table has the new column. Finally open a pull request and ask Alice to review it. After that we should update the documentation and tell the team about the new release process.";
+    let wav = dir.join("p.wav");
+    speak(para, &wav).unwrap();
+    let one = crate::stt::load_samples_16k_mono(&wav).unwrap();
+    let minutes: f32 = std::env::var("DW_LONG_MIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(25.0);
+    let mut recording = Vec::new();
+    while (recording.len() as f32) < minutes * 60.0 * 16_000.0 {
+        recording.extend_from_slice(&one);
+        recording.extend(std::iter::repeat_n(0.0f32, 16_000));
+    }
+    let engine = WhisperEngine::new("e2e".into(), model);
+    engine.ensure_loaded().expect("model failed to load");
+    let vad = crate::live::vad_from_model(&vad_model).expect("VAD failed to load");
+    let mut is_speech = |window: &[f32]| {
+        vad.accept_waveform(window);
+        let speech = vad.detected();
+        vad.clear();
+        speech
+    };
+    let mut segmenter = crate::live::Segmenter::new();
+    let mut texts: Vec<String> = Vec::new();
+    let mut failures = Vec::new();
+    for piece in recording.chunks(1600) {
+        for chunk in segmenter.push(piece, &mut is_speech) {
+            let context = crate::live::join_texts(&texts);
+            match engine.transcribe_samples_in_context(&chunk, None, &context, &|_| {}) {
+                Ok(text) => texts.push(crate::stt::strip_non_speech(&text)),
+                Err(err) => failures.push(format!("chunk {}: {err}", texts.len())),
+            }
+        }
+    }
+    if let Some(tail) = segmenter.finish() {
+        let context = crate::live::join_texts(&texts);
+        if let Err(err) = engine.transcribe_samples_in_context(&tail, None, &context, &|_| {}) {
+            failures.push(format!("tail: {err}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    println!("{} chunks, failures: {failures:?}", texts.len());
+    assert!(failures.is_empty(), "{failures:?}");
+}

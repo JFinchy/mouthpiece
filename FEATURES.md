@@ -595,6 +595,8 @@ built yet.
 
 ## Reliability
 
+- **A failed dictation keeps your words.** As soon as speech-to-text finishes, the raw transcript is saved to History (mode "Raw transcript"). If anything after that fails or crashes, it is also copied to the clipboard and the error says so. When the dictation is delivered normally, that entry is replaced by the final text, so History shows it once and your clipboard is untouched. A crash in the work after stop is caught and shown as an error instead of the widget silently closing. `app.log` gets `stop:` lines with the recording length, chunk count and chunking decision (lengths only, never text). See `stop_guard.rs`.
+
 - **Microphone permission** — `src-tauri/Info.plist` carries
   `NSMicrophoneUsageDescription`; without it macOS never prompts and the
   input stream delivers only zeros (the enterprise "mic never works"

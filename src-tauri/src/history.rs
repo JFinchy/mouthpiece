@@ -107,6 +107,12 @@ fn read_all(app: &AppHandle) -> Vec<HistoryEntry> {
 /// landed.
 static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 
+/// A panic while holding the lock must not make every later dictation panic
+/// too: the file is rewritten whole each time, so the data is still usable.
+fn history_lock() -> std::sync::MutexGuard<'static, ()> {
+    HISTORY_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// History is readable only by the user's own account.
 fn private_file(options: &mut std::fs::OpenOptions) -> &mut std::fs::OpenOptions {
     use std::os::unix::fs::OpenOptionsExt;
@@ -134,18 +140,40 @@ fn write_all(app: &AppHandle, entries: &[HistoryEntry]) -> Result<(), String> {
     std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
-/// Appends one entry — only called after a transcript actually got pasted,
-/// so history reflects what really reached the user, not failed attempts.
+/// Appends one entry — called after a transcript actually got pasted (the raw
+/// transcript is saved earlier as a safety net and replaced, see
+/// `replace_entry`).
 /// Returns the timestamp it stored the entry under, so a caller that wants
 /// to fill in `summary` afterward (see `set_entry_summary`) has a key to
 /// find it again without re-reading the whole file first.
 pub fn append_entry(app: &AppHandle, new: NewEntry) -> u64 {
+    try_append_entry(app, new).unwrap_or_else(|err| {
+        crate::applog!("history: could not save an entry: {err}");
+        now_ms()
+    })
+}
+
+/// Like `append_entry`, but says whether the entry really reached the file.
+pub fn try_append_entry(app: &AppHandle, new: NewEntry) -> Result<u64, String> {
     let timestamp_ms = now_ms();
-    let Ok(path) = history_path(app) else {
-        return timestamp_ms;
-    };
+    let path = history_path(app)?;
+    let line = serde_json::to_string(&build_entry(timestamp_ms, new)).map_err(|e| e.to_string())?;
+    let _guard = history_lock();
+    let mut file = private_file(&mut std::fs::OpenOptions::new())
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| e.to_string())?;
+    writeln!(file, "{line}").map_err(|e| e.to_string())?;
+    // The Settings window (if open) has no other way to know a new
+    // entry landed — it only fetches on mount / explicit refresh.
+    let _ = app.emit("history-updated", ());
+    Ok(timestamp_ms)
+}
+
+fn build_entry(timestamp_ms: u64, new: NewEntry) -> HistoryEntry {
     let original_text = new.original_text.filter(|o| *o != new.text);
-    let entry = HistoryEntry {
+    HistoryEntry {
         timestamp_ms,
         text: new.text,
         app_name: new.app_name,
@@ -156,22 +184,41 @@ pub fn append_entry(app: &AppHandle, new: NewEntry) -> u64 {
         spoken_words: new.spoken_words,
         latency_ms: new.latency_ms,
         original_text,
-    };
-    let Ok(line) = serde_json::to_string(&entry) else {
-        return timestamp_ms;
-    };
-    let _guard = HISTORY_LOCK.lock().unwrap();
-    if let Ok(mut file) = private_file(&mut std::fs::OpenOptions::new())
-        .create(true)
-        .append(true)
-        .open(&path)
+    }
+}
+
+/// Overwrites the entry saved early under `timestamp_ms` (the raw transcript
+/// kept as a safety net, see `stop_guard.rs`) with the final delivered one,
+/// so a dictation shows up once. If that entry is gone (the user deleted it
+/// meanwhile), the final one is appended instead. Keeps the timestamp.
+pub fn replace_entry(app: &AppHandle, timestamp_ms: u64, new: NewEntry) -> u64 {
     {
-        let _ = writeln!(file, "{line}");
-        // The Settings window (if open) has no other way to know a new
-        // entry landed — it only fetches on mount / explicit refresh.
+        let _guard = history_lock();
+        let mut entries = read_all(app);
+        if let Some(slot) = entries.iter_mut().find(|e| e.timestamp_ms == timestamp_ms) {
+            *slot = build_entry(timestamp_ms, new);
+            if write_all(app, &entries).is_ok() {
+                let _ = app.emit("history-updated", ());
+            }
+            return timestamp_ms;
+        }
+    }
+    append_entry(app, new)
+}
+
+/// Drops an entry by timestamp (no unlock check: this is the app undoing its
+/// own early save, not the user browsing History).
+pub fn remove_entry(app: &AppHandle, timestamp_ms: u64) {
+    let _guard = history_lock();
+    let entries = read_all(app);
+    let before = entries.len();
+    let kept: Vec<HistoryEntry> = entries
+        .into_iter()
+        .filter(|e| e.timestamp_ms != timestamp_ms)
+        .collect();
+    if kept.len() != before && write_all(app, &kept).is_ok() {
         let _ = app.emit("history-updated", ());
     }
-    timestamp_ms
 }
 
 /// Fills in a journal summary generated after the fact (see
@@ -180,7 +227,7 @@ pub fn append_entry(app: &AppHandle, new: NewEntry) -> u64 {
 /// the background summarization call can finish after the user cleared
 /// their history, and that shouldn't resurrect it.
 pub fn set_entry_summary(app: &AppHandle, timestamp_ms: u64, summary: String) {
-    let _guard = HISTORY_LOCK.lock().unwrap();
+    let _guard = history_lock();
     let mut entries = read_all(app);
     let Some(entry) = entries.iter_mut().find(|e| e.timestamp_ms == timestamp_ms) else {
         return;
@@ -202,7 +249,7 @@ pub fn all_entries(app: &AppHandle) -> Vec<HistoryEntry> {
 /// Deletes entries older than the configured retention window. Called at
 /// startup; also safe to call after the user changes the retention setting.
 pub fn purge_old_entries(app: &AppHandle, retention_days: u32) {
-    let _guard = HISTORY_LOCK.lock().unwrap();
+    let _guard = history_lock();
     let cutoff_ms = now_ms().saturating_sub(retention_days as u64 * 24 * 60 * 60 * 1000);
     let entries = read_all(app);
     let kept: Vec<HistoryEntry> = entries
@@ -319,7 +366,7 @@ pub fn update_history_entry_text(
 pub fn use_original_history_text(app: AppHandle, timestamp_ms: u64) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
     let original = {
-        let _guard = HISTORY_LOCK.lock().unwrap();
+        let _guard = history_lock();
         read_all(&app)
             .into_iter()
             .find(|e| e.timestamp_ms == timestamp_ms)
@@ -348,7 +395,7 @@ fn set_entry_text(
     text: String,
     restoring_original: bool,
 ) -> Option<String> {
-    let _guard = HISTORY_LOCK.lock().unwrap();
+    let _guard = history_lock();
     let mut entries = read_all(app);
     let entry = entries
         .iter_mut()
@@ -367,14 +414,14 @@ fn set_entry_text(
 #[tauri::command]
 pub fn clear_history(app: AppHandle) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
-    let _guard = HISTORY_LOCK.lock().unwrap();
+    let _guard = history_lock();
     write_all(&app, &[])
 }
 
 #[tauri::command]
 pub fn delete_history_entry(app: AppHandle, timestamp_ms: u64) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
-    let _guard = HISTORY_LOCK.lock().unwrap();
+    let _guard = history_lock();
     let entries = read_all(&app);
     let kept: Vec<HistoryEntry> = entries
         .into_iter()

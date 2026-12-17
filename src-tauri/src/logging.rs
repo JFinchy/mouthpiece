@@ -90,9 +90,39 @@ pub fn install_panic_hook() {
         let thread = std::thread::current();
         let name = thread.name().unwrap_or("unnamed");
         let backtrace = std::backtrace::Backtrace::force_capture();
-        push(format!("panic: thread '{name}' {info}\n{backtrace}"));
+        let location = info
+            .location()
+            .map_or_else(|| "unknown location".to_string(), |l| l.to_string());
+        // The payload can embed dictated text (slicing a transcript, an
+        // `unwrap` printing it), so it follows the transcript-logging policy.
+        let message = payload_text(info.payload()).map_or_else(String::new, |m| said(&m));
+        PANIC_LOCATION.with(|cell| *cell.borrow_mut() = Some(location.clone()));
+        push(format!(
+            "panic: thread '{name}' at {location}: {message}\n{backtrace}"
+        ));
         default_hook(info);
     }));
+}
+
+thread_local! {
+    static PANIC_LOCATION: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+fn payload_text(payload: &(dyn std::any::Any + Send)) -> Option<String> {
+    payload
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| payload.downcast_ref::<String>().cloned())
+}
+
+/// Where the last panic on this thread happened (set by the panic hook).
+pub fn take_panic_location() -> Option<String> {
+    PANIC_LOCATION.with(|cell| cell.borrow_mut().take())
+}
+
+/// A panic payload made safe to log: redacted unless transcript logging is on.
+pub fn describe_panic(payload: &(dyn std::any::Any + Send)) -> String {
+    payload_text(payload).map_or_else(|| "non-text payload".to_string(), |m| said(&m))
 }
 
 fn now_ms() -> u64 {

@@ -1,7 +1,7 @@
 {
   "name": "mouthpiece",
   "private": true,
-  "version": "0.6.7",
+  "version": "0.6.8",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -35,9 +35,10 @@
     "daisyui": "^5.7.17",
     "tailwindcss": "^4.3.3",
     "typescript": "~5.8.3",
-    "vite": "^7.3.7"
+    "vite": "^7.3.8"
   },
   "overrides": {
+    "semver": "^6.3.2",
     "source-map-js": "^1.2.2"
   }
 }

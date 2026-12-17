@@ -706,6 +706,32 @@ mod tests {
         assert!(secs(out[0].len()) < 3.0, "{}", secs(out[0].len()));
     }
 
+    /// 30 minutes of continuous talking (no gap longer than a breath) is
+    /// cut into chunks Whisper can take, with nothing lost or overlapping.
+    #[test]
+    fn thirty_minutes_of_speech_is_chunked_without_loss() {
+        let mut seg = Segmenter::new();
+        let mut tick = 0usize;
+        // Speech for 45 s, a 0.2 s breath, repeated; scripted per window.
+        let period = 45 * SAMPLE_RATE + ms(200);
+        let mut is_speech = |_: &[f32]| {
+            let pos = (tick * WINDOW) % period;
+            tick += 1;
+            pos < 45 * SAMPLE_RATE
+        };
+        let total = 30 * 60 * SAMPLE_RATE;
+        let mut chunks: Vec<Vec<f32>> = Vec::new();
+        for piece in vec![0.1f32; total].chunks(1600) {
+            chunks.extend(seg.push(piece, &mut is_speech));
+        }
+        let tail = seg.finish();
+        assert!(chunks.len() > 55, "only {} chunks", chunks.len());
+        assert!(chunks.iter().all(|c| c.len() <= HARD_CAP + 2 * PAD));
+        let kept: usize = chunks.iter().map(Vec::len).sum::<usize>() + tail.map_or(0, |t| t.len());
+        assert_eq!(kept, seg.emitted_samples());
+        assert!(kept > total * 9 / 10, "kept {kept} of {total}");
+    }
+
     #[test]
     fn a_long_pause_costs_nothing() {
         let mut c = Chunker::default();
