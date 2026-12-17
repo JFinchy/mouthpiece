@@ -849,7 +849,7 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
             crate::applog!("stop: the agent stopped waiting for the answer");
             let message = "The agent stopped waiting for an answer.";
             let message = match ctx.rescue {
-                Some(rescue) => rescue.fail(&AppEffects(app), message),
+                Some(rescue) => rescue.fail(&AppEffects(app), message, false),
                 None => message.to_string(),
             };
             let _ = app.emit("transcript-error", message);
@@ -904,6 +904,15 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
         crate::applog!("stop: paste cancelled, copying instead");
         let notice = match crate::paste::copy_text(&formatted) {
             Ok(()) if !formatted.is_empty() => "Paste cancelled · copied to clipboard",
+            Err(err) if !formatted.is_empty() => {
+                crate::applog!("stop: copy after cancelled paste failed: {err}");
+                let message = match ctx.rescue {
+                    Some(rescue) => rescue.fail(&AppEffects(app), "Paste cancelled.", false),
+                    None => format!("Paste cancelled. {err}"),
+                };
+                let _ = app.emit("transcript-error", message);
+                return;
+            }
             _ => "Paste cancelled",
         };
         let _ = app.emit("transcript-copied", notice.to_string());
@@ -1074,8 +1083,16 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
         }
         Err(err) => {
             crate::applog!("stop: delivery failed: {err}");
+            // `paste_text` may have put the formatted text on the clipboard
+            // before failing; don't replace it with the raw transcript.
+            let clipboard_has_text = !copy_only
+                && !formatted.is_empty()
+                && crate::pasteboard::read_text()
+                    .ok()
+                    .flatten()
+                    .is_some_and(|clip| clip == formatted);
             let message = match ctx.rescue {
-                Some(rescue) => rescue.fail(&AppEffects(app), &err),
+                Some(rescue) => rescue.fail(&AppEffects(app), &err, clipboard_has_text),
                 None => err,
             };
             let _ = app.emit("transcript-error", message);
