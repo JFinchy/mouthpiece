@@ -783,6 +783,79 @@ build phases.
 
 ## Research / Exploration
 
+- **Speech models after Cohere Nano: what to dig into next** (noted
+  2026-12-10, after shipping Nano in 0.6.7; numbers from
+  `e2e_audio::cohere_nano_versus_whisper`, synthetic `say` voices only).
+  - **Sounds-like vocabulary correction.** Nano and Apple Speech take no
+    prompt, so the vocabulary list, Jargon deck and project names never
+    reach them. Nano misspells unknown names the same way every time
+    ("Laura" for LoRA, "Quinn"/"Quen" for Qwen, "Versal" for Vercel,
+    "Superbase", "Tan Stack", "Tori" for Tauri, "Vector" for pgvector), so
+    a pipeline pass that matches words against the user's vocabulary by
+    sound (phonetic key plus edit distance, whole words, never a common
+    English word) could recover most of them, for every engine. Main risk
+    is false corrections; needs a measured precision bar before shipping.
+  - **Real-microphone accuracy.** Every comparison so far used macOS
+    `say` voices: clean audio, no fillers, two accents. Re-run Whisper
+    Base/Small, Nano, Apple and Cohere's full 2B model on real recordings
+    (laptop mic, headset, noisy room, accents, long dictations). That's
+    where Cohere claims 2B pulls ahead, and it decides whether 2B (1.4 GB
+    Q4_K_M, about 3x slower than Nano, no better on our clips) earns a
+    place in the catalogue; with transcribe.cpp in, adding it is a few
+    catalogue lines. Also untested: Nano's "clean" transcript style (drops
+    fillers and false starts; `say` never says "um"), its memory under
+    real use, and whether the 335 MB Q4_K_M build matches the Q8_0 on our
+    suite.
+  - **One ggml instead of two.** transcribe.cpp also runs Whisper (and
+    Parakeet, Moonshine, Canary and more). Moving Whisper onto it would
+    drop whisper-rs and the `tcpp_` rename (`src-tauri/transcribe-ggml/`),
+    and make the Parakeet spike (ROADMAP, Later) nearly free. Costs: it
+    wants GGUF Whisper files, so existing users re-download; and the
+    prompt, quick-pass `audio_ctx`, short-clip padding and progress
+    behaviour would all need re-validating against the audio suite.
+
+- **Voice fingerprinting: make it trustworthy** (noted 2026-12-10). One
+  WeSpeaker embedding from a single ≥3 s enrolment clip
+  (`voice_isolation.rs`) gates Isolated Voice (each voiced range kept if
+  cosine ≥ 0.5, `isolate.rs`), hands-free listening (utterance must match
+  before the wake phrase is checked) and meeting mode ("You" label).
+  - The 0.5 threshold is a starting guess the code says needs tuning;
+    build a labelled set (the user, other voices, TV/podcast audio, the
+    user through a headset vs laptop mic) and pick it from measured
+    false-accept/false-reject rates, ideally per surface (hands-free
+    should reject harder than Isolated Voice).
+  - Multi-clip enrolment (a few phrases, different mics/rooms) averaged
+    into the profile, and optionally adapting from confidently-matched
+    dictations over time, so a cold or a new headset doesn't lock the user
+    out. Show a "how sure" readout in Settings so a bad enrolment is
+    visible.
+  - Fail-open on embedding errors is right for dictation, wrong for
+    hands-free (a side conversation could get typed); decide per surface.
+
+- **Interruptions, overlapping speech and barge-in** (noted 2026-12-10).
+  What exists: meeting mode's speakerphone echo suppression keeps
+  double-talk when the user is louder (`meeting::suppress_speakerphone_echo`);
+  hands-free pauses when another app takes the mic and pastes only into
+  the same frontmost app; the capture controller keeps dictation,
+  enrolment, meetings and hands-free mutually exclusive; "scratch that",
+  "actually" and Fix paste handle self-corrections.
+  - **Overlapping speakers in meetings** aren't separated: diarization
+    gives each moment to one speaker, so cross-talk goes to whoever
+    dominates. Look at overlap-aware diarization (pyannote's overlap
+    detection, or a separation model) and how a transcript should show
+    two people talking at once.
+  - **Barge-in, if Mouthpiece ever talks back** (e.g. agents reading
+    replies aloud, the agent-fleet direction in ROADMAP): needs echo
+    cancellation of our own speech (easier than the meeting case since
+    we have the exact playback signal; macOS's voice-processing I/O,
+    `AVAudioEngine` `setVoiceProcessingEnabled`, does AEC for free),
+    voice activity plus the fingerprint to cut playback within ~200 ms,
+    and a rule for whether the interruption is a control word ("stop",
+    "wait", "skip") or new dictation addressed to the agent.
+  - **Interrupting mid-dictation**: e.g. a second hotkey press or "stop"
+    while transcribing, and what happens to a paste already queued when
+    the user starts talking again.
+
 - **Competitive landscape: dictation/Whisper tools beyond SuperWhisper**
   (researched 2026-08-17, via live browsing — WebSearch/WebFetch were down
   platform-wide, real infra outage, not fabricated data) — covered Wispr
