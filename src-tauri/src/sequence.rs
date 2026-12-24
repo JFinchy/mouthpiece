@@ -103,9 +103,6 @@ fn watch(app: AppHandle, id: u64) {
     let mut active = Instant::now();
     while current() && active.elapsed() < IDLE {
         std::thread::sleep(TICK);
-        if crate::privacy::history_locked(&app) {
-            break;
-        }
         let now = paste_key_down();
         // Act on release, so a held key pastes one item.
         if down && !now {
