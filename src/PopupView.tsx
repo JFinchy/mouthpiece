@@ -18,6 +18,7 @@ type Clip = {
   kind: string;
   labels: string[];
   vault: boolean;
+  ai: string[];
 };
 
 type Pocket = { id: number; name: string; delimiter: string; active: boolean; items: string[] };
@@ -90,6 +91,7 @@ export default function PopupView() {
   const [vaultOpen, setVaultOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [remaining, setRemaining] = useState(0);
+  const [listening, setListening] = useState(false);
   const anchor = useRef(0);
   const request = useRef(0);
   const search = useRef<HTMLInputElement>(null);
@@ -249,6 +251,28 @@ export default function PopupView() {
     });
   }
 
+  // Records one spoken command; the button (or your shortcut) stops it.
+  function voice(ids: string[]) {
+    if (listening) return run(() => invoke("toggle_recording_command"));
+    if (!ids.length) return;
+    setListening(true);
+    setMessage("Listening: say “tag …” or an edit");
+    invoke<string>("voice_clip_command", { ids })
+      .then((done) => {
+        setMessage(done);
+        load();
+      })
+      .catch((err) => setMessage(String(err)))
+      .finally(() => setListening(false));
+  }
+
+  function copyContext(ids: string[]) {
+    run(async () => {
+      const count = await invoke<number>("copy_context_bundle", { ids });
+      setMessage(`Copied ${count} clips as Markdown`);
+    });
+  }
+
   function setTagOn(ids: string[], name: string, add: boolean) {
     run(async () => {
       await invoke("tag_clipboard_entries", { ids, tag: name, add });
@@ -361,7 +385,9 @@ export default function PopupView() {
 
   function chips(clip: Clip) {
     return clip.labels.map((label) => (
-      <span key={label} className="badge badge-outline badge-xs">#{label}</span>
+      <span key={label} className="badge badge-outline badge-xs">
+        {clip.ai.includes(label) && <span aria-label="suggested">✨</span>}#{label}
+      </span>
     ));
   }
 
@@ -489,6 +515,8 @@ export default function PopupView() {
                   await invoke("copy_clipboard_entries", { ids: chosen.map((c) => c.id) });
                   setMessage(`Copied ${chosen.length} clips as one`);
                 })}>Copy combined</button>
+                <button className="btn btn-xs" onClick={() => voice(chosen.map((c) => c.id))}>{listening ? "Stop" : "🎙 Voice tag"}</button>
+                <button className="btn btn-xs" onClick={() => copyContext(chosen.map((c) => c.id))}>As context</button>
                 <button className="btn btn-ghost btn-xs" onClick={() => setSelected(new Set())}>Clear</button>
               </div>
             )}
@@ -565,6 +593,9 @@ export default function PopupView() {
                         <button className="btn btn-sm" disabled={!pocketClips.length} onClick={() => run(() => invoke("start_pocket_sequence", { pocket: pocket.id }))}>
                           Paste one by one
                         </button>
+                        <button className="btn btn-sm" disabled={!pocketClips.length} onClick={() => copyContext(pocketClips.map((c) => c.id))}>
+                          Copy as context
+                        </button>
                         {pocket.id !== 1 && (
                           <button className="btn btn-ghost btn-sm ml-auto" onClick={() => pocketAction("delete_pocket", { pocket: pocket.id })}>Delete Pocket</button>
                         )}
@@ -621,6 +652,7 @@ export default function PopupView() {
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button className="btn btn-primary btn-xs" onClick={() => use(active, true, shown?.transform)}>Paste</button>
                     <button className="btn btn-xs" onClick={() => use(active, false, shown?.transform)}>Copy</button>
+                    <button className="btn btn-xs" onClick={() => voice([active.id])}>{listening ? "Stop listening" : "🎙 Voice"}</button>
                     <button className="btn btn-xs" onClick={() => togglePocket(active)}>{pocket?.items.includes(active.id) ? "Remove from Pocket" : "Add to Pocket"}</button>
                     <button className="btn btn-ghost btn-xs ml-auto" onClick={() => run(async () => {
                       await invoke("delete_clipboard_entry", { id: active.id });
@@ -632,7 +664,10 @@ export default function PopupView() {
                   <div className="flex flex-wrap items-center gap-1">
                     {active.labels.map((label) => (
                       <span key={label} className="badge badge-outline badge-sm gap-1">
-                        #{label}
+                        {active.ai.includes(label) && <span aria-hidden="true">✨</span>}#{label}
+                        {active.ai.includes(label) && (
+                          <button aria-label={`Keep suggested tag ${label}`} onClick={() => setTagOn([active.id], label, true)}>✓</button>
+                        )}
                         <button aria-label={`Remove tag ${label}`} onClick={() => setTagOn([active.id], label, false)}>×</button>
                       </span>
                     ))}
@@ -684,6 +719,9 @@ export default function PopupView() {
         <span>↑↓ Move</span><span>↵ Paste</span><span>⌘1–9 Paste</span><span>Space Pocket</span><span>⌘T Tag</span><span>⌘D Density</span><span>Esc Close</span>
         {remaining > 0 && (
           <button className="underline" onClick={() => run(() => invoke("stop_sequence"))}>Stop sequence ({remaining} left)</button>
+        )}
+        {(query || type !== "all" || tag !== "all") && visible.length > 0 && (
+          <button className="underline" onClick={() => copyContext(visible.map((c) => c.id))}>Copy results as context</button>
         )}
         <span className="ml-auto text-warning" role="status">{message}</span>
       </footer>

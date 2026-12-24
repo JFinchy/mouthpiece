@@ -209,7 +209,7 @@ function OcrSection() {
 }
 
 function PopupOptions() {
-  const [settings, setSettings] = useState<{ enabled: boolean; keep_images: boolean; shortcut: ShortcutConfig; shortcut_error: string | null } | null>(null);
+  const [settings, setSettings] = useState<{ enabled: boolean; keep_images: boolean; ai_tagging: boolean; agent_clipboard: boolean; shortcut: ShortcutConfig; shortcut_error: string | null } | null>(null);
   const refresh = useCallback(() => {
     invoke<NonNullable<typeof settings>>("get_popup_settings")
       .then(setSettings)
@@ -256,6 +256,24 @@ function PopupOptions() {
         />
         <span>Keep copied images in history. They're stored unencrypted and not checked for passwords.</span>
       </label>
+      {([
+        ["ai_tagging", "set_ai_tagging", "Suggest tags for new clips with your local model. Likely passwords and Vault clips are never sent."],
+        ["agent_clipboard", "set_agent_clipboard", "Let coding agents read your active Pocket or search clips. Vault clips are never included."],
+      ] as const).map(([key, command, label]) => (
+        <label key={key} className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="checkbox checkbox-xs"
+            checked={settings[key]}
+            onChange={(event) =>
+              invoke(command, { enabled: event.target.checked })
+                .catch((err) => notifyError(command, err))
+                .finally(refresh)
+            }
+          />
+          <span>{label}</span>
+        </label>
+      ))}
       <button className="btn btn-xs" onClick={() => invoke("show_popup").catch((err) => notifyError("show_popup", err))}>
         Open popup
       </button>

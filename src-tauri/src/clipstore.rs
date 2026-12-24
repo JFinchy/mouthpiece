@@ -172,6 +172,8 @@ pub struct Clip {
     pub vault: bool,
     pub pinned: bool,
     pub tags: Vec<String>,
+    /// The ones a model suggested and the user hasn't confirmed.
+    pub ai_tags: Vec<String>,
 }
 
 /// A named Pocket and its clips in order.
@@ -649,6 +651,7 @@ impl Tx<'_> {
                         pinned: row.get(9)?,
                         vault: row.get(10)?,
                         tags: Vec::new(),
+                        ai_tags: Vec::new(),
                     },
                 ))
             })
@@ -659,16 +662,22 @@ impl Tx<'_> {
         let mut tags = self
             .0
             .prepare(
-                "SELECT t.name FROM clip_tags ct JOIN tags t ON t.id = ct.tag_id
+                "SELECT t.name, ct.origin = 'ai' FROM clip_tags ct JOIN tags t ON t.id = ct.tag_id
                  WHERE ct.clip_rowid = ?1 ORDER BY t.name",
             )
             .map_err(db_error)?;
         rows.into_iter()
             .map(|(rowid, mut clip)| {
-                clip.tags = tags
-                    .query_map([rowid], |row| row.get(0))
+                let found: Vec<(String, bool)> = tags
+                    .query_map([rowid], |row| Ok((row.get(0)?, row.get(1)?)))
                     .and_then(Iterator::collect)
                     .map_err(db_error)?;
+                clip.ai_tags = found
+                    .iter()
+                    .filter(|(_, ai)| *ai)
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                clip.tags = found.into_iter().map(|(name, _)| name).collect();
                 Ok(clip)
             })
             .collect()
@@ -758,6 +767,14 @@ impl Tx<'_> {
                 .ok_or("A selected clip no longer exists. Refresh and try again.")?;
             if add {
                 self.tag_row(rowid, name, "user")?;
+                // Adding a suggested tag by hand confirms it.
+                self.0
+                    .execute(
+                        "UPDATE clip_tags SET origin = 'user' WHERE clip_rowid = ?1
+                           AND tag_id IN (SELECT id FROM tags WHERE name = ?2)",
+                        params![rowid, name],
+                    )
+                    .map_err(db_error)?;
             } else {
                 self.0
                     .execute(
@@ -785,6 +802,25 @@ impl Tx<'_> {
             .and_then(Iterator::collect)
             .map_err(db_error)?;
         Ok(names)
+    }
+
+    /// Suggested tags; nothing happens if the clip has gone or gone private.
+    pub fn add_ai_tags(&self, id: &str, names: &[String]) -> Result<(), String> {
+        let rowid: Option<i64> = self
+            .0
+            .query_row(
+                "SELECT rowid FROM clips WHERE id = ?1 AND body IS NOT NULL",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        for name in names {
+            if let Some(rowid) = rowid {
+                self.tag_row(rowid, name, "ai")?;
+            }
+        }
+        Ok(())
     }
 
     pub fn tag_names(&self) -> Result<Vec<String>, String> {
@@ -1173,6 +1209,24 @@ mod tests {
         db.transaction(|tx| tx.save(clip("héllo\0🦀  \r\n", 1)))
             .unwrap();
         assert_eq!(bodies(&mut db, ""), ["héllo\0🦀  \r\n"]);
+    }
+
+    #[test]
+    fn suggested_tags_stay_marked_until_confirmed() {
+        let temp = Temp::new();
+        let mut db = temp.db();
+        db.transaction(|tx| {
+            let id = tx.save(clip("select 1", 1))?.id;
+            tx.add_ai_tags(&id, &["sql".into(), "dev".into()])?;
+            assert_eq!(tx.get(&id)?.unwrap().ai_tags, ["dev", "sql"]);
+            tx.set_tag(std::slice::from_ref(&id), "sql", true)?;
+            tx.set_tag(std::slice::from_ref(&id), "dev", false)?;
+            let clip = tx.get(&id)?.unwrap();
+            assert_eq!(clip.tags, ["sql"]);
+            assert!(clip.ai_tags.is_empty());
+            tx.add_ai_tags("gone", &["sql".into()])
+        })
+        .unwrap();
     }
 
     #[test]

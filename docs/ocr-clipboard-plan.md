@@ -267,7 +267,6 @@ no automatic OCR" above.
 - The window asks to be excluded from capture, but macOS 15 and later ignore
   that for ScreenCaptureKit, so the UI says it can appear in screen shares.
 
-Not built yet: Voice Tag (Phase 5).
 
 ## Phase 4: Pockets, Vault, Settings
 
@@ -281,3 +280,15 @@ Not built yet: Voice Tag (Phase 5).
   chosen from a menu doesn't advance it.
 - Settings keeps configuration only; history is browsed in the popup.
 - Tag toast (`toast.rs`) and drag-out (`mp_window_start_drag`).
+
+## Phase 5: tags, voice, agents
+
+- `ai_tags.rs` (off by default) asks the configured local model for at most
+  three tags from the existing vocabulary plus a starter list; only exact
+  JSON is accepted. Waits until no dictation is running. Suggested tags show
+  a sparkle until kept or removed.
+- `voice.rs`: "tag dev, auth", or a "fix paste" edit applied to the clip and
+  saved as a new one. Uses the same listen path as `mouthpiece listen`.
+- `context.rs`: a Markdown bundle, also an MCP tool `clipboard_context`
+  (off by default). Vault, sensitive, image and secret-looking clips are
+  left out.

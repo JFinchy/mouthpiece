@@ -349,6 +349,8 @@ pub fn paste_clipboard(app: &AppHandle) -> Result<(), String> {
 pub struct PopupSettings {
     enabled: bool,
     keep_images: bool,
+    ai_tagging: bool,
+    agent_clipboard: bool,
     shortcut: ShortcutConfig,
     shortcut_error: Option<String>,
 }
@@ -359,6 +361,8 @@ pub fn get_popup_settings(app: AppHandle, state: State<PopupState>) -> PopupSett
     PopupSettings {
         enabled: cfg.popup_enabled,
         keep_images: cfg.keep_images,
+        ai_tagging: cfg.ai_tagging,
+        agent_clipboard: cfg.agent_clipboard,
         shortcut: configured(&cfg),
         shortcut_error: state.error.lock().unwrap().clone(),
     }
@@ -388,6 +392,16 @@ pub fn set_popup_enabled(
 #[tauri::command]
 pub fn set_keep_images(app: AppHandle, enabled: bool) -> Result<(), String> {
     crate::config::update(&app, |cfg| cfg.keep_images = enabled).map(|_| ())
+}
+
+#[tauri::command]
+pub fn set_ai_tagging(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.ai_tagging = enabled).map(|_| ())
+}
+
+#[tauri::command]
+pub fn set_agent_clipboard(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.agent_clipboard = enabled).map(|_| ())
 }
 
 #[tauri::command]

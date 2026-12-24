@@ -1,4 +1,5 @@
 mod agents;
+mod ai_tags;
 mod ai_terms;
 mod ambient;
 mod app_detect;
@@ -16,6 +17,7 @@ mod cohere;
 mod commit_message;
 mod compare;
 mod config;
+mod context;
 mod corrections;
 mod discard;
 mod doubletap;
@@ -74,6 +76,7 @@ mod toast;
 mod transforms;
 mod undo;
 mod vault;
+mod voice;
 mod voice_isolation;
 mod webhook;
 mod widget;
@@ -537,6 +540,10 @@ pub fn run() {
             pockets::ocr_clipboard_entry,
             pockets::quick_look_clipboard_entry,
             popup::set_keep_images,
+            popup::set_ai_tagging,
+            popup::set_agent_clipboard,
+            pockets::copy_context_bundle,
+            pockets::voice_clip_command,
             vault::get_vault_status,
             vault::unlock_vault,
             vault::lock_vault,

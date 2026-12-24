@@ -8,6 +8,8 @@
 //!   (the user stops it with their shortcut, as usual) and returns the
 //!   text instead of pasting it. The widget shows the prompt.
 //! - `{"cmd":"vocab_add","terms":["…"]}` and `{"cmd":"vocab_list"}`
+//! - `{"cmd":"clipboard_context","query":"…"}`: clips as Markdown, if the
+//!   user has allowed it. Never Vault clips.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -60,6 +62,8 @@ struct Request {
     timeout_s: Option<u64>,
     #[serde(default)]
     terms: Vec<String>,
+    #[serde(default)]
+    query: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -148,6 +152,10 @@ fn respond(app: &AppHandle, req: Request, stream: &UnixStream) -> Value {
         },
         "vocab_add" => match vocab_add(app, &req.terms) {
             Ok(added) => json!({"ok": true, "added": added}),
+            Err(err) => json!({"ok": false, "error": err}),
+        },
+        "clipboard_context" => match crate::pockets::agent_context(app, req.query.as_deref()) {
+            Ok(text) => json!({"ok": true, "text": text}),
             Err(err) => json!({"ok": false, "error": err}),
         },
         "vocab_list" => json!({"ok": true, "terms": crate::config::load(app).vocabulary}),

@@ -131,6 +131,21 @@ test.describe("clipboard popup", () => {
     expect(await calls(page, "stop_sequence")).toHaveLength(1);
   });
 
+  test("suggested tags are marked, and voice and context act on the clip", async ({ page }) => {
+    await open(page, "popup", {
+      clips: [{ id: "s", created_ms: 1, preview: "select 1", source: null, pinned: false, sensitive: false, tags: ["Code", "sql"], text: "select 1", ai: ["sql"] }],
+    });
+    const inspector = page.getByRole("complementary");
+    await inspector.getByRole("button", { name: "Keep suggested tag sql" }).click();
+    expect((await calls(page, "tag_clipboard_entries"))[0]).toEqual({ ids: ["s"], tag: "sql", add: true });
+    await inspector.getByRole("button", { name: "🎙 Voice" }).click();
+    await expect(page.getByRole("status")).toHaveText("Tagged #dev");
+    expect(await calls(page, "voice_clip_command")).toEqual([{ ids: ["s"] }]);
+    await page.getByRole("textbox", { name: "Search clips" }).fill("select");
+    await page.getByRole("button", { name: "Copy results as context" }).click();
+    await expect(page.getByRole("status")).toHaveText("Copied 1 clips as Markdown");
+  });
+
   test("a locked history shows nothing until unlocked", async ({ page }) => {
     await open(page, "popup", { historyLock: true });
     await expect(page.getByTestId("history-locked")).toBeVisible();

@@ -151,6 +151,8 @@ pub struct ClipView {
     kind: String,
     labels: Vec<String>,
     vault: bool,
+    /// Suggested by the local model and not yet confirmed.
+    ai: Vec<String>,
 }
 
 impl ClipView {
@@ -186,6 +188,7 @@ impl ClipView {
             kind,
             labels,
             vault: clip.vault,
+            ai: clip.ai_tags,
         }
     }
 }
@@ -720,7 +723,12 @@ fn ingest_snapshot(
     Ok(match saved {
         None => aborted_outcome(sensitive),
         Some(saved) => CaptureOutcome {
-            id: Some(saved.id),
+            id: Some({
+                if !sensitive && !is_files && !saved.duplicate {
+                    crate::ai_tags::suggest_later(app, saved.id.clone());
+                }
+                saved.id
+            }),
             // Pinning a clip that history already held is a new Pocket entry,
             // not a repeat of one.
             duplicate: if pin {
@@ -762,12 +770,12 @@ pub fn save_recognized_text(app: &AppHandle, text: &str, epoch: u64) -> Result<b
         tags.push("ocr");
     }
     let days = crate::config::load(app).clipboard_retention_days;
-    mutate(app, |tx| {
+    let saved = mutate(app, |tx| {
         if stale() {
-            return Ok(false);
+            return Ok(None);
         }
         let now = now_ms();
-        tx.save(NewClip {
+        let saved = tx.save(NewClip {
             text: stored,
             kind,
             tags: &tags,
@@ -776,8 +784,12 @@ pub fn save_recognized_text(app: &AppHandle, text: &str, epoch: u64) -> Result<b
             pin: false,
         })?;
         tx.enforce_limits(days, now)?;
-        Ok(stored.is_some())
-    })
+        Ok(Some(saved))
+    })?;
+    if let Some(saved) = saved.as_ref().filter(|s| stored.is_some() && !s.duplicate) {
+        crate::ai_tags::suggest_later(app, saved.id.clone());
+    }
+    Ok(saved.is_some() && stored.is_some())
 }
 
 type Frontmost = Option<(String, String)>;
@@ -1241,6 +1253,161 @@ pub fn drag_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
     crate::popup::start_drag(&app, payload, is_files)
 }
 
+/// A clip's text and the tags in use, or `None` if it mustn't go to a model.
+pub fn text_for_tagging(
+    app: &AppHandle,
+    id: &str,
+) -> Result<Option<(String, Vec<String>)>, String> {
+    with_store(app, |tx| {
+        let Some(clip) = tx.get(id)? else {
+            return Ok(None);
+        };
+        let private =
+            clip.vault || clip.sensitive || matches!(clip.kind.as_str(), "image" | "file");
+        match clip.body.filter(|body| !private && !likely_secret(body)) {
+            Some(body) => Ok(Some((body, tx.popular_tags()?))),
+            None => Ok(None),
+        }
+    })
+}
+
+pub fn add_ai_tags(app: &AppHandle, id: &str, tags: &[String]) -> Result<(), String> {
+    mutate(app, |tx| tx.add_ai_tags(id, tags))
+}
+
+/// The bundle of these clips, in the order given.
+fn context_of(app: &AppHandle, ids: &[String]) -> Result<(String, usize), String> {
+    let clips = with_store(app, |tx| {
+        let mut clips = Vec::new();
+        for id in ids {
+            clips.extend(tx.get(id)?);
+        }
+        Ok(clips)
+    })?;
+    Ok(crate::context::bundle(&clips))
+}
+
+/// Copies clips as Markdown for a chat or agent. Returns how many went in.
+#[tauri::command(async)]
+pub fn copy_context_bundle(app: AppHandle, ids: Vec<String>) -> Result<usize, String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    let (markdown, count) = context_of(&app, &ids)?;
+    if count == 0 {
+        return Err("None of those clips can be shared.".to_string());
+    }
+    crate::paste::copy_text(&markdown)?;
+    Ok(count)
+}
+
+/// For the MCP tool: the active Pocket, or clips matching `query`. Only when
+/// the user has allowed agents to read the clipboard.
+pub fn agent_context(app: &AppHandle, query: Option<&str>) -> Result<String, String> {
+    if !crate::config::load(app).agent_clipboard {
+        return Err(
+            "Reading the clipboard is off. The user can allow it in Mouthpiece's Settings > \
+             Clipboard."
+                .to_string(),
+        );
+    }
+    crate::privacy::require_history_unlocked(app)?;
+    let query = query.map(str::trim).filter(|q| !q.is_empty());
+    let ids = with_store(app, |tx| {
+        Ok(match query {
+            Some(query) => tx
+                .search(query)?
+                .into_iter()
+                .take(20)
+                .map(|clip| clip.id)
+                .collect(),
+            None => tx
+                .pockets()?
+                .into_iter()
+                .find(|pocket| pocket.active)
+                .map_or_else(Vec::new, |pocket| pocket.items),
+        })
+    })?;
+    let (markdown, count) = context_of(app, &ids)?;
+    if count == 0 {
+        return Err(if query.is_some() {
+            "No shareable clips match.".to_string()
+        } else {
+            "The active Pocket has nothing to share.".to_string()
+        });
+    }
+    Ok(markdown)
+}
+
+/// Listens for one spoken command about these clips and carries it out.
+/// Returns what was done.
+#[tauri::command(async)]
+pub fn voice_clip_command(app: AppHandle, ids: Vec<String>) -> Result<String, String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    if ids.is_empty() {
+        return Err("Select a clip first.".to_string());
+    }
+    let heard = crate::cli_server::listen_with(
+        &app,
+        Some("Say “tag …” or an edit, then press your dictation shortcut".to_string()),
+        Some(60),
+        &|| false,
+    )?;
+    let disabled = crate::config::load(&app).paste_edits_off;
+    match crate::voice::parse(&heard, &disabled) {
+        Some(crate::voice::Command::Tag(tags)) => {
+            let names = tags
+                .iter()
+                .map(|tag| tag_name(tag))
+                .collect::<Result<Vec<_>, _>>()?;
+            // Encrypting is deliberate; a misheard word mustn't do it.
+            if names
+                .iter()
+                .any(|n| crate::vault::LABELS.contains(&n.as_str()))
+            {
+                return Err("Use the tag field to move a clip to the Vault.".to_string());
+            }
+            mutate(&app, |tx| {
+                for name in &names {
+                    tx.set_tag(&ids, name, true)?;
+                }
+                Ok(())
+            })?;
+            Ok(format!("Tagged #{}", names.join(" #")))
+        }
+        Some(crate::voice::Command::Edit(edit)) => {
+            let [id] = &ids[..] else {
+                return Err("Edits work on one clip at a time.".to_string());
+            };
+            let clip = with_store(&app, |tx| tx.get(id))?.ok_or("That clip no longer exists.")?;
+            if matches!(clip.kind.as_str(), "image" | "file") {
+                return Err("Edits work on text clips.".to_string());
+            }
+            let text = clip.body.ok_or("That clip has no stored text to edit.")?;
+            let edited = crate::paste_edit::apply(&edit, &text)
+                .map_err(|_| format!("Couldn't apply “{heard}” to this clip."))?;
+            if likely_secret(&edited) {
+                return Err("The result looks like a secret, so it wasn't saved.".to_string());
+            }
+            // A new clip, so the original is still there.
+            let (kind, tags) = classify(&edited);
+            let days = crate::config::load(&app).clipboard_retention_days;
+            mutate(&app, |tx| {
+                let now = now_ms();
+                tx.save(NewClip {
+                    text: Some(&edited),
+                    kind,
+                    tags: &tags,
+                    source: None,
+                    now_ms: now,
+                    pin: false,
+                })?;
+                tx.enforce_limits(days, now).map(|_| ())
+            })?;
+            Ok("Saved the edited text as a new clip".to_string())
+        }
+        None => Err(format!("Didn't catch a command in “{heard}”.")),
+    }
+}
+
 /// Full text for the inspector; the list only carries a bounded preview.
 #[tauri::command(async)]
 pub fn get_clipboard_text(
@@ -1401,11 +1568,6 @@ pub fn add_pocket_from_clipboard(app: AppHandle) -> Result<PocketAction, String>
 /// Global shortcut (`explicit = false`, gated on capture being enabled) and
 /// tray (`explicit = true`) entry points: queue only. JSON, AppKit snapshots
 /// and storage never run in the global-shortcut callback itself.
-/// The starter vocabulary, offered until the user's own tags take over.
-const STARTER_TAGS: [&str; 8] = [
-    "dev", "email", "error", "sql", "prompt", "docs", "meeting", "config",
-];
-
 /// Up to four tags the clip doesn't have: what its text suggests, then the
 /// user's most used, then the starter list.
 fn suggest_tags(text: &str, has: &[String], popular: Vec<String>) -> Vec<String> {
@@ -1427,7 +1589,7 @@ fn suggest_tags(text: &str, has: &[String], popular: Vec<String>) -> Vec<String>
     for tag in hints
         .into_iter()
         .chain(popular)
-        .chain(STARTER_TAGS.map(String::from))
+        .chain(crate::ai_tags::STARTER.map(String::from))
     {
         let vault = crate::vault::LABELS.contains(&tag.as_str());
         if !vault && tag != "ocr" && !has.contains(&tag) && !suggestions.contains(&tag) {

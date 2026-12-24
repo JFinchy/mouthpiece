@@ -58,7 +58,7 @@ export type Scenario = {
   /// Pocket shortcut registration fails with this message.
   pocketShortcutError?: string;
   ///Saved clips. Defaults to code, a pinned stack trace, and a sensitive marker.
-  clips?: { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[];
+  clips?: { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string; ai?: string[] }[];
   /// What Vision returns for file/clipboard OCR; null means no text found.
   ocrText?: string | null;
   /// OCR command fails with this message.
@@ -186,7 +186,7 @@ function initialState(scenario: Scenario) {
     activePocket: 1,
     delimiter: "\n\n",
     pockets: [] as { id: number; name: string; delimiter: string; items: string[] }[],
-    popup: { enabled: true, keep_images: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
+    popup: { enabled: true, keep_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
     ocr: {
       max_edge: 2560,
       auto_ocr: false,
@@ -978,7 +978,7 @@ export function installMockBackend() {
       const clips = state.clips
         .filter((clip) => !query || clip.preview.toLowerCase().includes(query) || clip.tags.join(" ").toLowerCase().includes(query) || (clip.source?.app_name.toLowerCase().includes(query) ?? false) || (clip.source?.bundle_id.toLowerCase().includes(query) ?? false))
         .sort((a, b) => b.created_ms - a.created_ms || a.id.localeCompare(b.id));
-      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags], kind: clip.tags[0], labels: clip.tags.slice(1), vault: clip.tags[0] === "Vault" }));
+      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags], kind: clip.tags[0], labels: clip.tags.slice(1), vault: clip.tags[0] === "Vault", ai: (clip as { ai?: string[] }).ai ?? [] }));
     },
     add_pocket_from_clipboard: () => {
       if (historyLocked()) throw "History is locked.";
@@ -1115,6 +1115,16 @@ export function installMockBackend() {
     get_toast: () => ({ id: "clip-code", message: "Added to Pocket", suggestions: ["dev", "sql"] }),
     hover_toast: () => null,
     hide_toast: () => null,
+    set_ai_tagging: (args) => {
+      state.popup.ai_tagging = Boolean(args.enabled);
+      return null;
+    },
+    set_agent_clipboard: (args) => {
+      state.popup.agent_clipboard = Boolean(args.enabled);
+      return null;
+    },
+    copy_context_bundle: (args) => (args.ids as string[]).length,
+    voice_clip_command: () => "Tagged #dev",
     show_popup: () => null,
     hide_popup: () => null,
     get_popup_settings: () => ({ ...state.popup, shortcut: { ...state.popup.shortcut } }),
