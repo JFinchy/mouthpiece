@@ -257,8 +257,26 @@ pub fn show(app: &AppHandle) {
                 let _ = window.center();
             }
         }
-        let _ = window.show();
+        order_front(&window);
     }
+}
+
+/// Shows the widget without giving it the keyboard: `show()` would, which
+/// closes the clipboard popup in the middle of a voice command.
+fn order_front(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    {
+        let handle = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if let Ok(pointer) = handle.ns_window() {
+                // SAFETY: the window is alive, and this is the main thread.
+                let ns_window = unsafe { &*(pointer as *const objc2_app_kit::NSWindow) };
+                ns_window.orderFrontRegardless();
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window.show();
 }
 
 #[tauri::command]

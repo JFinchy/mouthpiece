@@ -28,6 +28,6 @@ automated tests.
 
 - Step 1: sparkle tags appear within a few seconds, only sensible ones.
 - Step 3: dictation is no slower than before.
-- Steps 4-5: tags are added; an edited copy appears and the original stays.
+- Steps 4-5: the popup stays open while you speak; tags are added; an edited copy appears and the original stays.
 - Step 6: the Markdown holds the Pocket's clips and nothing from the Vault.
 - Step 7: refused when off; returns the Pocket when on.

@@ -256,7 +256,10 @@ pub fn end_popup_voice(app: &AppHandle, discard: bool) {
         } else {
             Request::StopDictation(Trigger::Button)
         };
-        crate::recording::request_dictation(app, request);
+        // Off the main thread: a starting recording holds the lock while it
+        // waits on the main thread.
+        let app = app.clone();
+        std::thread::spawn(move || crate::recording::request_dictation(&app, request));
     }
 }
 
