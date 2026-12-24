@@ -1132,13 +1132,28 @@ pub fn list_pockets(app: AppHandle) -> Result<Vec<crate::clipstore::Pocket>, Str
 }
 
 #[tauri::command(async)]
-pub fn create_pocket(app: AppHandle, name: String) -> Result<(), String> {
+pub fn create_pocket(app: AppHandle, name: String, ids: Option<Vec<String>>) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 32 {
         return Err("Pocket names are 1 to 32 characters.".to_string());
     }
-    mutate(&app, |tx| tx.create_pocket(name).map(|_| ()))
+    let days = crate::config::load(&app).clipboard_retention_days;
+    mutate(&app, |tx| {
+        let pocket = tx.create_pocket(name)?;
+        tx.add_all_to_pocket(pocket, ids.as_deref().unwrap_or_default())?;
+        tx.enforce_limits(days, now_ms()).map(|_| ())
+    })
+}
+
+#[tauri::command(async)]
+pub fn add_pocket_items(app: AppHandle, pocket: i64, ids: Vec<String>) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    let days = crate::config::load(&app).clipboard_retention_days;
+    mutate(&app, |tx| {
+        tx.add_all_to_pocket(pocket, &ids)?;
+        tx.enforce_limits(days, now_ms()).map(|_| ())
+    })
 }
 
 #[tauri::command(async)]

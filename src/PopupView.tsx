@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { applyTheme, type ThemeId } from "./theme";
+import { Palette, type Action } from "./PopupPalette";
 import { LockedHistory, useHistoryLock } from "./settings/sections/privacy";
 
 type Clip = {
@@ -93,6 +94,7 @@ export default function PopupView() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [remaining, setRemaining] = useState(0);
   const [listening, setListening] = useState(false);
+  const [palette, setPalette] = useState(false);
   const anchor = useRef(0);
   const request = useRef(0);
   const search = useRef<HTMLInputElement>(null);
@@ -171,6 +173,7 @@ export default function PopupView() {
       setActiveId(null);
       setMessage(null);
       setConfirmDelete(null);
+      setPalette(false);
       // The idle timer may have run out while the Mac slept.
       invoke<{ unlocked: boolean }>("get_vault_status").then((s) => setVaultOpen(s.unlocked)).catch(console.error);
       search.current?.focus();
@@ -293,6 +296,156 @@ export default function PopupView() {
     pocketAction("set_pocket_item", { pocket: pocket.id, id: clip.id, member: !pocket.items.includes(clip.id) });
   }
 
+  function addToPocket(targets: Clip[]) {
+    const ids = targets.filter((c) => !c.vault && !c.sensitive).map((c) => c.id);
+    if (!pocket || !ids.length) return;
+    // One clip toggles, like Space; a selection is only ever added.
+    if (targets.length === 1) return togglePocket(targets[0]);
+    run(async () => {
+      await invoke("add_pocket_items", { pocket: pocket.id, ids });
+      setMessage(`Added ${ids.length} clips to ${pocket.name}`);
+      load();
+    });
+  }
+
+  function switchPocket(step: number) {
+    if (!pocket || pockets.length < 2) return;
+    const next = pockets[(pockets.indexOf(pocket) + step + pockets.length) % pockets.length];
+    setTab("pocket");
+    pocketAction("set_active_pocket", { pocket: next.id });
+  }
+
+  function pocketFromTag(name: string) {
+    // Oldest first, the order they were collected in.
+    const ids = everything
+      .filter((c) => c.labels.includes(name) && !c.vault && !c.sensitive)
+      .map((c) => c.id)
+      .reverse();
+    setTab("pocket");
+    pocketAction("create_pocket", { name: name.slice(0, 32), ids });
+  }
+
+  function pastePocket() {
+    if (pocket && pocketClips.length) run(() => invoke("use_pocket_combined", { pocket: pocket.id, paste: true }));
+  }
+
+  function openTagBox() {
+    if (chosen.length >= 2) {
+      setBulkOpen(true);
+      focusTagInput("bulk-tag");
+    } else if (active?.vault || active?.sensitive) {
+      setMessage("Vault and sensitive clips can't be tagged");
+    } else {
+      setTab("preview");
+      focusTagInput("inline-tag");
+    }
+  }
+
+  function transform(clip: Clip, id: Transform) {
+    run(async () => {
+      if (shown?.transform === id) return setTransformed(null);
+      const value = await invoke<string>("get_clipboard_text", { id: clip.id, transform: id });
+      setTransformed({ id: clip.id, transform: id, value });
+    });
+  }
+
+  function selectAll() {
+    const all = visible.filter((clip) => !clip.vault && !clip.sensitive);
+    setSelected(new Set(chosen.length === all.length ? [] : all.map((clip) => clip.id)));
+  }
+
+  function removeClips(targets: Clip[]) {
+    run(async () => {
+      for (const clip of targets) await invoke("delete_clipboard_entry", { id: clip.id });
+      load();
+    });
+  }
+
+  function saveToVault(label: string) {
+    run(async () => {
+      await invoke("save_clipboard_to_vault", { label });
+      setMessage("Saved to Vault");
+      load();
+    });
+  }
+
+  function actions(): Action[] {
+    const targets = chosen.length ? chosen : active ? [active] : [];
+    const many = targets.length > 1;
+    const what = many ? `${targets.length} clips` : "clip";
+    const ids = targets.map((c) => c.id);
+    const one = many ? null : (targets[0] ?? null);
+    const open = one && !one.sensitive ? one : null;
+    const plain = open && !open.vault ? open : null;
+    const list: Action[] = [];
+    const add = (label: string, run: () => void, keys?: string) => list.push({ label, run, keys });
+
+    if (open) {
+      add("Paste clip", () => use(open, true, shown?.transform), "↵");
+      add("Copy clip", () => use(open, false, shown?.transform), "⌘C");
+    }
+    if (many) add(`Copy ${what} combined`, () => copyCombined(ids), "⌘C");
+    if (many || plain) {
+      add(`Tag ${what}…`, openTagBox, "⌘T");
+      const member = plain && pocket?.items.includes(plain.id);
+      add(member ? "Remove clip from Pocket" : `Add ${what} to Pocket`, () => addToPocket(targets), "⌘P");
+      add(`Speak a command for ${what}`, () => voice(ids));
+      add(`Copy ${what} as context`, () => copyContext(ids));
+    }
+    if (plain && plain.kind !== "Image" && plain.kind !== "File") {
+      for (const { id, label } of TRANSFORMS) add(`Transform: ${label}`, () => transform(plain, id));
+    }
+    if (plain && (plain.kind === "Image" || plain.kind === "File")) {
+      add("Quick Look", () => run(() => invoke("quick_look_clipboard_entry", { id: plain.id })), "⌘Y");
+    }
+    if (plain?.kind === "Image") add("Extract text from picture", () => readText(plain, true), "⌘O");
+    // Vault clips have no other copy: they're deleted from the preview, twice.
+    if (targets.length && !targets.some((c) => c.vault)) {
+      add(`Delete ${what}`, () => {
+        if (!many || confirmDelete === ids.join()) {
+          setConfirmDelete(null);
+          return removeClips(targets);
+        }
+        setConfirmDelete(ids.join());
+        setMessage(`Choose Delete again to delete ${what}`);
+      });
+    }
+    add("Select all shown", selectAll, "⌘A");
+
+    if (pocketClips.length) {
+      add("Paste the whole Pocket", pastePocket, "⌘↵");
+      add("Paste Pocket one by one", () => run(() => invoke("start_pocket_sequence", { pocket: pocket!.id })));
+    }
+    for (const p of pockets) {
+      if (!p.active) add(`Switch to Pocket: ${p.name}`, () => {
+        setTab("pocket");
+        pocketAction("set_active_pocket", { pocket: p.id });
+      }, "⌘[ ⌘]");
+    }
+    add("New Pocket…", () => {
+      setTab("pocket");
+      focusTagInput("new-pocket");
+    });
+    for (const name of allTags) {
+      if (everything.some((c) => c.labels.includes(name) && !c.vault && !c.sensitive)) {
+        add(`New Pocket from #${name}`, () => pocketFromTag(name));
+      }
+    }
+
+    if (query || type !== "all" || tag !== "all") {
+      add("Clear filters", () => {
+        setQuery("");
+        setType("all");
+        setTag("all");
+      });
+    }
+    for (const name of allTags) add(`Show only #${name}`, () => setTag(name));
+    for (const name of TYPES) add(`Show only type: ${name}`, () => setType(name));
+    add("Toggle slim list", toggleDensity, "⌘D");
+    for (const label of VAULT_LABELS) add(`Save clipboard to Vault as #${label}`, () => saveToVault(label));
+    return list;
+  }
+
   function toggleDensity() {
     setSlim((current) => {
       localStorage.setItem(DENSITY_KEY, current ? "comfortable" : "slim");
@@ -350,14 +503,23 @@ export default function PopupView() {
       const target = event.target as HTMLElement;
       if (event.key === "Escape") {
         event.preventDefault();
-        // Leaving a tag box mustn't close the popup.
-        if (target.hasAttribute("data-tag-input")) backToList();
+        // Leaving a tag box or the actions mustn't close the popup.
+        if (palette) {
+          setPalette(false);
+          search.current?.focus();
+        } else if (target.hasAttribute("data-tag-input")) backToList();
         else escape();
         return;
       }
-      const typing = target.hasAttribute("data-tag-input") || target.hasAttribute("data-field");
-      if (locked || typing || target.tagName === "SELECT") return;
       const command = event.metaKey;
+      if (!locked && command && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPalette((open) => !open);
+        if (palette) search.current?.focus();
+        return;
+      }
+      const typing = target.hasAttribute("data-tag-input") || target.hasAttribute("data-field");
+      if (locked || palette || typing || target.tagName === "SELECT") return;
       if (command && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
         const clip = visible[Number(event.key) - 1] ?? null;
@@ -365,8 +527,7 @@ export default function PopupView() {
       } else if (command && event.key.toLowerCase() === "a") {
         event.preventDefault();
         // Everything the filters show that can be combined; again to clear.
-        const all = visible.filter((clip) => !clip.vault && !clip.sensitive);
-        setSelected(new Set(chosen.length === all.length ? [] : all.map((clip) => clip.id)));
+        selectAll();
       } else if (command && event.key.toLowerCase() === "c") {
         // Text highlighted in the search box or preview copies as usual.
         const field = search.current;
@@ -388,20 +549,29 @@ export default function PopupView() {
         }
       } else if (command && event.key.toLowerCase() === "t") {
         event.preventDefault();
-        if (chosen.length >= 2) {
-          setBulkOpen(true);
-          focusTagInput("bulk-tag");
-        } else if (active?.vault || active?.sensitive) {
-          setMessage("Vault and sensitive clips can't be tagged");
-        } else {
-          setTab("preview");
-          focusTagInput("inline-tag");
-        }
+        openTagBox();
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         const at = active ? visible.indexOf(active) : -1;
-        const next = visible[at + (event.key === "ArrowDown" ? 1 : -1)];
-        if (next) setActiveId(next.id);
+        const to = at + (event.key === "ArrowDown" ? 1 : -1);
+        const next = visible[to];
+        if (!next) return;
+        if (event.shiftKey) {
+          // The range starts where Shift was first held.
+          if (!selected.size) anchor.current = at;
+          const range = visible.slice(Math.min(anchor.current, to), Math.max(anchor.current, to) + 1);
+          setSelected(new Set(range.filter((c) => !c.vault && !c.sensitive).map((c) => c.id)));
+        }
+        setActiveId(next.id);
+      } else if (command && event.key.toLowerCase() === "p") {
+        event.preventDefault();
+        addToPocket(chosen.length ? chosen : active ? [active] : []);
+      } else if (command && (event.key === "[" || event.key === "]")) {
+        event.preventDefault();
+        switchPocket(event.key === "]" ? 1 : -1);
+      } else if (command && event.key === "Enter") {
+        event.preventDefault();
+        pastePocket();
       } else if (event.key === "Enter" && target.tagName !== "BUTTON") {
         event.preventDefault();
         // What the preview shows is what pastes. Shift also drops terminal
@@ -428,7 +598,7 @@ export default function PopupView() {
   }
 
   return (
-    <main className="flex h-screen flex-col overflow-hidden bg-base-200 text-sm text-base-content">
+    <main className="relative flex h-screen flex-col overflow-hidden bg-base-200 text-sm text-base-content">
       <header className="flex items-center gap-2 border-b border-base-content/10 p-2" data-tauri-drag-region>
         <input
           ref={search}
@@ -455,19 +625,21 @@ export default function PopupView() {
           aria-label="Save clipboard to Vault"
           value=""
           disabled={locked}
-          onChange={(event) => {
-            const label = event.target.value;
-            run(async () => {
-              await invoke("save_clipboard_to_vault", { label });
-              setMessage("Saved to Vault");
-              load();
-            });
-          }}
+          onChange={(event) => saveToVault(event.target.value)}
         >
           <option value="" disabled>Save to Vault</option>
           {VAULT_LABELS.map((value) => <option key={value} value={value}>as #{value}</option>)}
         </select>
       </header>
+      {palette && !locked && (
+        <Palette
+          actions={actions()}
+          onClose={() => {
+            setPalette(false);
+            search.current?.focus();
+          }}
+        />
+      )}
       <datalist id="popup-tags">{allTags.map((value) => <option key={value} value={value} />)}</datalist>
 
       {locked ? (
@@ -546,7 +718,7 @@ export default function PopupView() {
             {chosen.length >= 2 && (
               <div className="flex items-center gap-2 border-t border-base-content/10 p-2 text-xs" data-testid="bulk-bar">
                 <span className="font-semibold">{chosen.length} selected</span>
-                <button className="btn btn-primary btn-xs ml-auto" onClick={() => { setBulkOpen(true); focusTagInput("bulk-tag"); }}>Tag (⌘T)</button>
+                <button className="btn btn-primary btn-xs ml-auto" onClick={openTagBox}>Tag (⌘T)</button>
                 <button className="btn btn-xs" onClick={() => copyCombined(chosen.map((c) => c.id))}>Copy combined (⌘C)</button>
                 <button className="btn btn-xs" onClick={() => voice(chosen.map((c) => c.id))}>{listening ? "Stop" : "🎙 Voice tag"}</button>
                 <button className="btn btn-xs" onClick={() => copyContext(chosen.map((c) => c.id))}>As context</button>
@@ -561,7 +733,7 @@ export default function PopupView() {
                 Preview &amp; Transforms
               </button>
               <button role="tab" aria-selected={tab === "pocket"} className={`tab ${tab === "pocket" ? "tab-active" : ""}`} onClick={() => setTab("pocket")}>
-                Pocket ({pocket?.items.length ?? 0})
+                {pocket?.name ?? "Pocket"} ({pocket?.items.length ?? 0})
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -578,6 +750,7 @@ export default function PopupView() {
                     </select>
                     <input
                       data-field
+                      id="new-pocket"
                       className="input input-bordered input-xs w-32"
                       placeholder="New Pocket"
                       aria-label="New Pocket name"
@@ -729,11 +902,7 @@ export default function PopupView() {
                       <button
                         key={id}
                         className={`btn btn-xs justify-start ${shown?.transform === id ? "btn-primary" : ""}`}
-                        onClick={() => run(async () => {
-                          if (shown?.transform === id) return setTransformed(null);
-                          const value = await invoke<string>("get_clipboard_text", { id: active.id, transform: id });
-                          setTransformed({ id: active.id, transform: id, value });
-                        })}
+                        onClick={() => transform(active, id)}
                       >
                         {label}
                       </button>
@@ -749,7 +918,7 @@ export default function PopupView() {
       )}
 
       <footer className="flex gap-3 border-t border-base-content/10 px-3 py-1 text-[10px] opacity-70">
-        <span>↑↓ Move</span><span>↵ Paste</span><span>⌘1–9 Paste</span><span>Space Pocket</span><span>⌘A All</span><span>⌘C Copy</span><span>⌘T Tag</span><span>⌘D Density</span><span>Esc Close</span>
+        <span>↑↓ Move</span><span>⇧↑↓ Select</span><span>↵ Paste</span><span>⌘K Actions</span><span>⌘A All</span><span>⌘T Tag</span><span>⌘P Pocket</span><span>Esc Close</span>
         {remaining > 0 && (
           <button className="underline" onClick={() => run(() => invoke("stop_sequence"))}>Stop sequence ({remaining} left)</button>
         )}

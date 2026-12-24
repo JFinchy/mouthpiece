@@ -253,6 +253,9 @@ built yet.
   single and bulk tagging, transforms (pretty JSON, strip ANSI, decode
   Base64/JWT, code fence, flatten), previews, Quick Look, OCR on images,
   drag and drop. macOS 15+ can include it in screen shares.
+- **Keyboard** — ⌘K finds any action; ⇧↑↓ or ⌘A select; ⌘C copy, ⌘T tag,
+  ⌘P add to the Pocket, ⌘[ ⌘] switch Pockets, ⌘↵ paste the Pocket. A new
+  Pocket can be filled from a tag (a copy, not a live filter).
 - **Pockets** — named shortlists that don't expire (25 clips in all). Paste
   combined with your separator, or one by one on each ⌘V. ⌃⌥⇧⌘C adds the
   current clipboard and offers one-click tags.

@@ -1078,6 +1078,14 @@ export function installMockBackend() {
       const id = state.pockets.length + 2;
       state.pockets.push({ id, name: String(args.name), delimiter: "\n\n", items: [] });
       state.activePocket = id;
+      state.pockets[state.pockets.length - 1].items = (args.ids as string[] | undefined) ?? [];
+      return null;
+    },
+    add_pocket_items: (args) => {
+      const ids = args.ids as string[];
+      const pocket = state.pockets.find((p) => p.id === args.pocket);
+      if (pocket) pocket.items = [...new Set([...pocket.items, ...ids])];
+      else for (const clip of state.clips) if (ids.includes(clip.id)) clip.pinned = true;
       return null;
     },
     delete_pocket: (args) => {

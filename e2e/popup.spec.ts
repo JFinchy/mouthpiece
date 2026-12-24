@@ -123,7 +123,7 @@ test.describe("clipboard popup", () => {
     await code(page).getByRole("checkbox").focus();
     await code(page).click();
     await page.getByRole("button", { name: "Add to Pocket" }).click();
-    await page.getByRole("tab", { name: "Pocket (1)" }).click();
+    await page.getByRole("tab", { name: "Work (1)" }).click();
     await page.getByRole("button", { name: "Paste combined" }).click();
     expect(await calls(page, "use_pocket_combined")).toEqual([{ pocket: 2, paste: true }]);
     await page.getByRole("button", { name: "Paste one by one" }).click();
@@ -183,6 +183,35 @@ test.describe("clipboard popup", () => {
     await expect(page.getByTestId("bulk-bar")).toHaveCount(0);
     await page.keyboard.press("Meta+c");
     expect((await calls(page, "use_clipboard_entry"))[0]).toMatchObject({ paste: false });
+  });
+
+  test("⌘K, ⇧↓ and ⌘P work without the mouse", async ({ page }) => {
+    await open(page, "popup", {
+      clips: ["a", "b", "c"].map((id) => ({ id, created_ms: 1, preview: id, source: null, pinned: false, sensitive: false, tags: ["Text", "auth"], text: id })),
+    });
+    await expect(rows(page)).toHaveCount(3);
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(page.getByTestId("bulk-bar")).toContainText("2 selected");
+    await page.keyboard.press("Meta+p");
+    expect((await calls(page, "add_pocket_items"))[0]).toMatchObject({ ids: ["a", "b"] });
+
+    await page.keyboard.press("Meta+k");
+    const find = page.getByRole("textbox", { name: "Find an action" });
+    await expect(find).toBeFocused();
+    await find.fill("pocket from auth");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("dialog", { name: "Actions" })).toHaveCount(0);
+    expect((await calls(page, "create_pocket"))[0]).toEqual({ name: "auth", ids: ["c", "b", "a"] });
+    await expect(page.getByRole("tab", { name: "auth (3)" })).toBeVisible();
+    await page.keyboard.press("Meta+]");
+    expect(await calls(page, "set_active_pocket")).toHaveLength(1);
+    await page.keyboard.press("Meta+Enter");
+    expect((await calls(page, "use_pocket_combined"))[0]).toMatchObject({ paste: true });
+
+    await page.keyboard.press("Meta+k");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("textbox", { name: "Search clips" })).toBeFocused();
+    expect(await calls(page, "hide_popup")).toEqual([]);
   });
 
   test("a locked history shows nothing until unlocked", async ({ page }) => {

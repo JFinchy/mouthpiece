@@ -551,6 +551,7 @@ pub fn run() {
             pockets::save_clipboard_to_vault,
             pockets::list_pockets,
             pockets::create_pocket,
+            pockets::add_pocket_items,
             pockets::delete_pocket,
             pockets::set_active_pocket,
             pockets::set_pocket_delimiter,

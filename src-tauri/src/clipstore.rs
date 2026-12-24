@@ -591,6 +591,12 @@ impl Tx<'_> {
         Ok(())
     }
 
+    /// All of them or, inside one transaction, none.
+    pub fn add_all_to_pocket(&self, pocket: i64, ids: &[String]) -> Result<(), String> {
+        ids.iter()
+            .try_for_each(|id| self.set_pocket_item(pocket, id, true))
+    }
+
     pub fn set_pocket_item(&self, pocket: i64, id: &str, member: bool) -> Result<(), String> {
         self.require_pocket(pocket)?;
         let (rowid, stored): (i64, bool) = self
@@ -1225,6 +1231,28 @@ mod tests {
             assert_eq!(clip.tags, ["sql"]);
             assert!(clip.ai_tags.is_empty());
             tx.add_ai_tags("gone", &["sql".into()])
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_pocket_takes_all_of_a_selection_or_none() {
+        let temp = Temp::new();
+        let mut db = temp.db();
+        let ids = db
+            .transaction(|tx| Ok(vec![tx.save(clip("one", 1))?.id]))
+            .unwrap();
+        let with_missing = vec![ids[0].clone(), "gone".to_string()];
+        assert!(db
+            .transaction(|tx| {
+                let pocket = tx.create_pocket("work")?;
+                tx.add_all_to_pocket(pocket, &with_missing)
+            })
+            .is_err());
+        db.transaction(|tx| {
+            assert!(tx.pockets()?.iter().all(|p| p.name != "work"));
+            let pocket = tx.create_pocket("work")?;
+            tx.add_all_to_pocket(pocket, &ids)
         })
         .unwrap();
     }

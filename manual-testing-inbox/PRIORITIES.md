@@ -29,6 +29,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Keyboard control of the clipboard popup - see `popup-keyboard.md`
 - [ ] Suggested tags, voice commands on clips, context for agents - see `clipboard-ai-voice-mcp.md`
 - [ ] Long dictations can't vanish: post-stop panic guard, raw transcript saved to History and copied on failure, stop-path log lines - see `long-dictation.md`
 - [ ] Fix paste: edit the last paste by voice, and the Settings → Clipboard catalogue - see `fix-paste.md`
