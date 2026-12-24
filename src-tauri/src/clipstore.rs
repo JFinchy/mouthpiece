@@ -182,6 +182,12 @@ fn hash(text: &str) -> String {
         .collect()
 }
 
+/// Identifies a legacy file's contents.
+pub fn fingerprint(bytes: &[u8]) -> i64 {
+    let digest = Sha256::digest(bytes);
+    i64::from_le_bytes(std::array::from_fn(|i| digest[i]))
+}
+
 pub struct Db(Connection);
 
 impl Db {
@@ -370,7 +376,52 @@ impl Tx<'_> {
             .map_err(db_error)
     }
 
+    pub fn imported(&self, fingerprint: i64) -> Result<bool, String> {
+        self.0
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'imported' AND value = ?1)",
+                [fingerprint],
+                |row| row.get(0),
+            )
+            .map_err(db_error)
+    }
+
+    pub fn mark_imported(&self, fingerprint: i64) -> Result<(), String> {
+        self.0
+            .execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('imported', ?1)",
+                [fingerprint],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// Keeps a pin that already existed, even past the cap.
+    pub fn keep_pin(&self, id: &str) -> Result<(), String> {
+        let rowid = self
+            .0
+            .query_row("SELECT rowid FROM clips WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .map_err(db_error)?;
+        self.insert_pocket_item(rowid)
+    }
+
     fn add_to_pocket(&self, rowid: i64) -> Result<(), String> {
+        if self.is_pinned(rowid)? {
+            return Ok(());
+        }
+        // Checked here, not in retention, so an over-full Pocket (after a
+        // downgrade) never blocks ordinary captures.
+        if self.stats()?.pinned >= MAX_PINNED {
+            return Err(format!(
+                "Pocket is full ({MAX_PINNED} pinned clips maximum)."
+            ));
+        }
+        self.insert_pocket_item(rowid)
+    }
+
+    fn insert_pocket_item(&self, rowid: i64) -> Result<(), String> {
         if self.is_pinned(rowid)? {
             return Ok(());
         }
@@ -439,6 +490,8 @@ impl Tx<'_> {
 
     /// Newest first. Every word must match; `#word` matches a tag prefix.
     pub fn search(&self, query: &str) -> Result<Vec<Clip>, String> {
+        // SQLite would end the pattern at a NUL.
+        let query = query.replace('\0', " ");
         let mut clauses = Vec::new();
         let mut args = Vec::new();
         for word in query.split_whitespace() {
@@ -568,12 +621,6 @@ impl Tx<'_> {
             )
             .map_err(db_error)?;
 
-        let pinned = self.stats()?.pinned;
-        if pinned > MAX_PINNED {
-            return Err(format!(
-                "Pocket is full ({MAX_PINNED} pinned clips maximum)."
-            ));
-        }
         let pinned_bytes: i64 = self
             .0
             .query_row(
@@ -710,6 +757,7 @@ mod tests {
             assert_eq!(bodies(&mut db, literal).len(), 1, "{literal}");
         }
         assert!(bodies(&mut db, "#nope").is_empty());
+        assert_eq!(bodies(&mut db, "a\0bcxyz").len(), 0);
     }
 
     #[test]

@@ -16,6 +16,11 @@ pub fn default_max_edge() -> u32 {
     DEFAULT_MAX_EDGE
 }
 
+/// The setting can be hand-edited in the config file.
+fn clamp_edge(max_edge: u32) -> u32 {
+    max_edge.clamp(*MAX_EDGE_RANGE.start(), *MAX_EDGE_RANGE.end())
+}
+
 /// Which queue a request joins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lane {
@@ -176,7 +181,7 @@ fn recognize_native(
 /// claim is trusted.
 #[cfg(target_os = "macos")]
 pub fn recognize_bytes(bytes: Vec<u8>, max_edge: u32, lane: Lane) -> Result<OcrResult, String> {
-    recognize_native(&bytes, OcrSource::Clipboard, max_edge, lane)
+    recognize_native(&bytes, OcrSource::Clipboard, clamp_edge(max_edge), lane)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -216,7 +221,12 @@ fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
 #[cfg(target_os = "macos")]
 pub fn recognize_file(path: impl AsRef<Path>, max_edge: u32) -> Result<OcrResult, String> {
     let bytes = read_image_file(path.as_ref())?;
-    recognize_native(&bytes, OcrSource::File, max_edge, Lane::Interactive)
+    recognize_native(
+        &bytes,
+        OcrSource::File,
+        clamp_edge(max_edge),
+        Lane::Interactive,
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -472,5 +482,29 @@ mod tests {
         );
         let junk = recognize_bytes(b"not an image".to_vec(), DEFAULT_MAX_EDGE, Lane::Queued);
         assert!(junk.unwrap_err().contains("readable image"));
+    }
+
+    /// Sparse text on a shaded panel, in a downscaled image: a contrast
+    /// stretch once flattened this to black.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn text_on_a_shaded_panel_survives_downscaling() {
+        let (width, height) = (3840, 2160);
+        let mut image = bmp(width, height, 14, &HELLO);
+        for y in 700..1460 {
+            for x in 0..width {
+                let at = 54 + y * width * 3 + x * 3;
+                if image[at] == 255 {
+                    image[at..at + 3].fill(170);
+                }
+            }
+        }
+        let result = recognize_bytes(image, DEFAULT_MAX_EDGE, Lane::Queued).expect("recognize");
+        assert!(result.note.is_some());
+        assert!(
+            result.text.to_uppercase().contains("HELLO"),
+            "{:?}",
+            result.text
+        );
     }
 }

@@ -78,15 +78,16 @@ private func downscale(width: Int, height: Int, maxEdge: Int) -> Double {
     return min(1, byEdge, byPixels)
 }
 
-/// Grayscale on white (transparent text would otherwise vanish into black),
-/// with the darkest and lightest 1% stretched to black and white.
-private func highContrastGray(_ image: CGImage) throws -> CGImage {
+/// Grayscale on white (transparent text would otherwise vanish into black).
+/// No contrast stretch: clipping the darkest pixels turned sparse text on a
+/// shaded panel into a solid black block.
+private func grayOnWhite(_ image: CGImage) throws -> CGImage {
     let width = image.width
     let height = image.height
     guard let context = CGContext(
         data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-    ), let data = context.data else {
+    ) else {
         throw Failure(description: "Couldn't allocate memory to shrink the image.")
     }
     let bounds = CGRect(x: 0, y: 0, width: width, height: height)
@@ -94,25 +95,6 @@ private func highContrastGray(_ image: CGImage) throws -> CGImage {
     context.fill(bounds)
     context.interpolationQuality = .high
     context.draw(image, in: bounds)
-
-    let pixels = data.bindMemory(to: UInt8.self, capacity: width * height)
-    var histogram = [Int](repeating: 0, count: 256)
-    for index in 0..<(width * height) { histogram[Int(pixels[index])] += 1 }
-    func level(from levels: [Int]) -> Int {
-        var seen = 0
-        for value in levels {
-            seen += histogram[value]
-            if seen > width * height / 100 { return value }
-        }
-        return levels.last ?? 0
-    }
-    let low = level(from: Array(0...255))
-    let high = level(from: Array((0...255).reversed()))
-    // A nearly flat image would only have its noise amplified.
-    if high - low > 48 {
-        let table = (0...255).map { UInt8(min(255, max(0, ($0 - low) * 255 / (high - low)))) }
-        for index in 0..<(width * height) { pixels[index] = table[Int(pixels[index])] }
-    }
     guard let result = context.makeImage() else {
         throw Failure(description: "Couldn't shrink the image.")
     }
@@ -165,7 +147,7 @@ private func prepareImage(_ data: Data, maxEdge: Int) throws -> PreparedImage {
         guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
             throw Failure(description: "The image's first frame couldn't be decoded.")
         }
-        let gray = try highContrastGray(small)
+        let gray = try grayOnWhite(small)
         var prepared = PreparedImage(image: gray, orientation: orientation)
         prepared.stats = [
             data.count, pngSize(gray), width, height, gray.width, gray.height,

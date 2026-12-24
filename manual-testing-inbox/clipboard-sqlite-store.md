@@ -23,7 +23,7 @@ Folder: `~/Library/Application Support/dev.mouthpiece/clipboard/`
 
 ## Pass criteria
 
-- Step 3: every old clip and pin is there, the canary shows as "not stored",
+- Step 3: every old clip and pin is there, the canary (not pinned) shows as "not stored",
   `pockets.json` is gone, `clips.db` is `-rw-------`, and
   `grep -a canary-not clips.db` finds nothing.
 - Step 4: one entry, moved to the top.

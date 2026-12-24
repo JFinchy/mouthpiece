@@ -56,6 +56,7 @@ mod recording;
 mod rename;
 mod repo_config;
 mod screen_ocr;
+mod secrets;
 mod shortcut;
 mod snippets;
 mod sounds;
@@ -412,7 +413,7 @@ pub fn run() {
                     if event.state == PressState::Pressed
                         && app
                             .try_state::<pockets::PocketState>()
-                            .is_some_and(|pockets| pockets.is_pocket_shortcut(triggered))
+                            .is_some_and(|pockets| pockets.owns_hotkey(triggered))
                     {
                         pockets::pocket_hotkey(app, false);
                         return;
@@ -680,7 +681,7 @@ pub fn run() {
             app.manage(agents::init(app.handle(), &saved_config));
             app.manage(pockets::PocketState::new(&saved_config));
             pockets::init(app.handle(), &saved_config);
-            app.manage(screen_ocr::ScreenOcrState::new(&saved_config));
+            app.manage(screen_ocr::ScreenOcrState::new());
             screen_ocr::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));

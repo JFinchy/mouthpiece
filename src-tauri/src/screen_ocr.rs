@@ -25,23 +25,27 @@ pub fn default_shortcut() -> ShortcutConfig {
 }
 
 pub struct ScreenOcrState {
-    /// `None` while the shortcut is switched off, so it clashes with nothing.
+    /// The chord this feature has actually registered. Only this one is ever
+    /// matched or unregistered: a configured chord that failed to register
+    /// belongs to someone else, such as push-to-talk.
     active: Mutex<Option<ShortcutConfig>>,
     error: Mutex<Option<String>>,
     capturing: AtomicBool,
 }
 
 impl ScreenOcrState {
-    pub fn new(cfg: &crate::config::AppConfig) -> Self {
-        let shortcut = cfg
-            .region_ocr_shortcut
-            .clone()
-            .unwrap_or_else(default_shortcut);
+    pub fn new() -> Self {
         Self {
-            active: Mutex::new(cfg.region_ocr_enabled.then_some(shortcut)),
+            active: Mutex::new(None),
             error: Mutex::new(None),
             capturing: AtomicBool::new(false),
         }
+    }
+
+    /// Records how registering `chord` went.
+    fn record(&self, chord: ShortcutConfig, result: Result<(), String>) {
+        *self.active.lock().unwrap() = result.is_ok().then_some(chord);
+        *self.error.lock().unwrap() = result.err();
     }
 
     pub fn is_shortcut(&self, candidate: &tauri_plugin_global_shortcut::Shortcut) -> bool {
@@ -54,14 +58,18 @@ impl ScreenOcrState {
     }
 }
 
+fn configured(cfg: &crate::config::AppConfig) -> ShortcutConfig {
+    cfg.region_ocr_shortcut
+        .clone()
+        .unwrap_or_else(default_shortcut)
+}
+
 pub fn init(app: &AppHandle, cfg: &crate::config::AppConfig) {
+    sweep_captures();
     if cfg.region_ocr_enabled {
-        let shortcut = cfg
-            .region_ocr_shortcut
-            .clone()
-            .unwrap_or_else(default_shortcut);
-        let state = app.state::<ScreenOcrState>();
-        *state.error.lock().unwrap() = crate::shortcut::register_region_ocr(app, &shortcut).err();
+        let chord = configured(cfg);
+        let result = crate::shortcut::register_region_ocr(app, &chord);
+        app.state::<ScreenOcrState>().record(chord, result);
     }
 }
 
@@ -81,7 +89,7 @@ pub fn get_ocr_settings(app: AppHandle, state: State<ScreenOcrState>) -> OcrSett
         max_edge: cfg.ocr_max_edge,
         auto_ocr: cfg.auto_ocr,
         region_enabled: cfg.region_ocr_enabled,
-        shortcut: cfg.region_ocr_shortcut.unwrap_or_else(default_shortcut),
+        shortcut: configured(&cfg),
         shortcut_error: state.error.lock().unwrap().clone(),
     }
 }
@@ -111,19 +119,19 @@ pub fn set_region_ocr_enabled(
     enabled: bool,
     state: State<ScreenOcrState>,
 ) -> Result<(), String> {
-    let mut active = state.active.lock().unwrap();
     let cfg = crate::config::update(&app, |cfg| cfg.region_ocr_enabled = enabled)?;
-    let shortcut = cfg.region_ocr_shortcut.unwrap_or_else(default_shortcut);
-    if let Some(old) = active.take() {
+    // Taken in its own statement: registering reads this lock again.
+    let old = state.active.lock().unwrap().take();
+    if let Some(old) = old {
         crate::shortcut::unregister(&app, &old);
     }
-    // Released while registering: the collision check reads it.
-    drop(active);
-    let error = enabled
-        .then(|| crate::shortcut::register_region_ocr(&app, &shortcut).err())
-        .flatten();
-    *state.active.lock().unwrap() = enabled.then_some(shortcut);
-    *state.error.lock().unwrap() = error;
+    if enabled {
+        let chord = configured(&cfg);
+        let result = crate::shortcut::register_region_ocr(&app, &chord);
+        state.record(chord, result);
+    } else {
+        *state.error.lock().unwrap() = None;
+    }
     Ok(())
 }
 
@@ -138,35 +146,39 @@ pub fn set_region_ocr_shortcut(
         &new_cfg,
         crate::shortcut::Owner::RegionOcr,
     )?;
+    let enabled = crate::config::load(&app).region_ocr_enabled;
     let old = state.active.lock().unwrap().clone();
-    if let Some(old) = &old {
-        crate::shortcut::replace_registration(
-            &app,
-            old,
-            &new_cfg,
-            crate::shortcut::Owner::RegionOcr,
-            "Region OCR",
-        )?;
+    let changed = old.as_ref() != Some(&new_cfg);
+    // Register the new chord before letting go of the old one.
+    if enabled && changed {
+        crate::shortcut::register_region_ocr(&app, &new_cfg)?;
     }
     if let Err(err) =
         crate::config::update(&app, |cfg| cfg.region_ocr_shortcut = Some(new_cfg.clone()))
     {
-        // Put the old chord back so the session matches what's on disk.
-        if let Some(old) = &old {
+        if enabled && changed {
             crate::shortcut::unregister(&app, &new_cfg);
-            let _ = crate::shortcut::register_region_ocr(&app, old);
         }
         return Err(err);
     }
-    if old.is_some() {
-        *state.active.lock().unwrap() = Some(new_cfg.clone());
-        *state.error.lock().unwrap() = None;
+    if enabled {
+        if let Some(old) = old.filter(|_| changed) {
+            crate::shortcut::unregister(&app, &old);
+        }
+        state.record(new_cfg.clone(), Ok(()));
     }
     Ok(new_cfg)
 }
 
-fn tell(app: &AppHandle, message: impl Into<String>) {
-    let _ = app.emit("transcript-copied", message.into());
+/// A message for the widget that says nothing about any dictation.
+pub fn notice(app: &AppHandle, message: impl Into<String>, error: bool) {
+    #[derive(Clone, Serialize)]
+    struct Notice {
+        message: String,
+        error: bool,
+    }
+    let message = message.into();
+    let _ = app.emit("widget-notice", Notice { message, error });
 }
 
 #[tauri::command]
@@ -182,15 +194,43 @@ pub fn capture_region(app: &AppHandle) {
     }
     let app = app.clone();
     std::thread::spawn(move || {
+        // Cleared however the thread ends, or a panic would disable capture.
+        let _done = ClearOnDrop(&app);
         match region_text(&app) {
-            Ok(Some(message)) => tell(&app, message),
+            Ok(Some(message)) => notice(&app, message, false),
             Ok(None) => {}
-            Err(err) => tell(&app, err),
+            Err(err) => notice(&app, err, true),
         }
-        app.state::<ScreenOcrState>()
+    });
+}
+
+struct ClearOnDrop<'a>(&'a AppHandle);
+
+impl Drop for ClearOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0
+            .state::<ScreenOcrState>()
             .capturing
             .store(false, Ordering::SeqCst);
-    });
+    }
+}
+
+const CAPTURE_PREFIX: &str = "mouthpiece-region-";
+
+/// Removes captures a quit left behind.
+fn sweep_captures() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(CAPTURE_PREFIX)
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 /// What to say about a finished region capture; `None` when it was cancelled.
@@ -204,7 +244,7 @@ fn region_text(app: &AppHandle) -> Result<Option<String>, String> {
     if result.text.is_empty() {
         return Ok(Some("No text found in that area".to_string()));
     }
-    let secret = crate::pockets::likely_secret(&result.text);
+    let secret = crate::secrets::likely_secret(&result.text);
     if secret {
         crate::pasteboard::write_concealed_text(&result.text)?;
     } else {
@@ -241,7 +281,7 @@ fn select_region() -> Result<Option<Vec<u8>>, String> {
         unsafe { CGRequestScreenCaptureAccess() };
         return Err("Allow Screen Recording for Mouthpiece to use Region OCR".to_string());
     }
-    let dir = std::env::temp_dir().join(format!("mouthpiece-region-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("{CAPTURE_PREFIX}{}", uuid::Uuid::new_v4()));
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&dir)
@@ -300,6 +340,10 @@ fn queue(app: &AppHandle) -> &'static SyncSender<Copied> {
                 let saved =
                     crate::ocr::recognize_bytes(copied.image, cfg.ocr_max_edge, Lane::Queued)
                         .and_then(|result| {
+                            // Switched off while this image was being read.
+                            if !crate::config::load(&app).auto_ocr {
+                                return Ok(false);
+                            }
                             crate::pockets::save_recognized_text(&app, &result.text, copied.epoch)
                         });
                 if let Err(err) = saved {
@@ -323,11 +367,14 @@ mod tests {
     }
 
     #[test]
-    fn a_switched_off_shortcut_matches_nothing() {
+    fn a_chord_that_failed_to_register_is_never_claimed() {
         let chord = crate::shortcut::to_shortcut(&default_shortcut()).unwrap();
-        let mut cfg = crate::config::AppConfig::default();
-        assert!(ScreenOcrState::new(&cfg).is_shortcut(&chord));
-        cfg.region_ocr_enabled = false;
-        assert!(!ScreenOcrState::new(&cfg).is_shortcut(&chord));
+        let state = ScreenOcrState::new();
+        assert!(!state.is_shortcut(&chord));
+        state.record(default_shortcut(), Err("push-to-talk has it".into()));
+        assert!(!state.is_shortcut(&chord));
+        assert!(state.active.lock().unwrap().is_none());
+        state.record(default_shortcut(), Ok(()));
+        assert!(state.is_shortcut(&chord));
     }
 }

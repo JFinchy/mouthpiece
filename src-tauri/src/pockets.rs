@@ -4,6 +4,7 @@
 //! `clipstore.rs`.
 
 use crate::clipstore::{Clip, Db, Kind, NewClip, Source, Tx, DB_ERROR};
+use crate::secrets::{is_secret, likely_secret};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -63,6 +64,9 @@ pub struct PocketState {
     last_hotkey: Mutex<Option<Instant>>,
     shortcut: Mutex<crate::config::ShortcutConfig>,
     shortcut_error: Mutex<Option<String>>,
+    /// Whether `shortcut` is ours in the OS right now. When it failed to
+    /// register, the chord belongs to someone else and is left alone.
+    registered: AtomicBool,
     storage_error: Mutex<Option<String>>,
 }
 
@@ -78,12 +82,18 @@ impl PocketState {
             last_hotkey: Mutex::new(None),
             shortcut: Mutex::new(cfg.pocket_shortcut.clone().unwrap_or_else(default_shortcut)),
             shortcut_error: Mutex::new(None),
+            registered: AtomicBool::new(false),
             storage_error: Mutex::new(None),
         }
     }
 
     pub fn is_enabled(&self) -> bool {
         self.enabled.load(Ordering::SeqCst)
+    }
+
+    /// Whether this key press is the Pocket's.
+    pub fn owns_hotkey(&self, pressed: &tauri_plugin_global_shortcut::Shortcut) -> bool {
+        self.registered.load(Ordering::SeqCst) && self.is_pocket_shortcut(pressed)
     }
 
     pub fn is_pocket_shortcut(&self, candidate: &tauri_plugin_global_shortcut::Shortcut) -> bool {
@@ -233,40 +243,77 @@ fn legacy_path(dir: &Path) -> PathBuf {
 fn open_at(dir: &Path) -> Result<Db, String> {
     let legacy = legacy_path(dir);
     let old = match std::fs::read(&legacy) {
-        Ok(bytes) => Some(serde_json::from_slice::<LegacyStore>(&bytes).map_err(|e| {
-            format!("Clipboard history is unreadable ({e}); it wasn't overwritten.")
-        })?),
+        Ok(bytes) => {
+            let store = serde_json::from_slice::<LegacyStore>(&bytes).map_err(|e| {
+                format!("Clipboard history is unreadable ({e}); it wasn't overwritten.")
+            })?;
+            Some((store, crate::clipstore::fingerprint(&bytes)))
+        }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
         Err(err) => return Err(format!("Couldn't read clipboard history: {err}")),
     };
     let mut db = Db::open(&db_path(dir))?;
-    if let Some(mut old) = old {
+    if let Some((mut old, fingerprint)) = old {
         old.entries.sort_by_key(|e| (e.created_ms, e.sequence));
         db.transaction(|tx| {
+            // Already imported if removing the file failed last time.
+            if tx.imported(fingerprint)? {
+                return Ok(());
+            }
             for entry in &old.entries {
                 import_entry(tx, entry)?;
             }
-            Ok(())
+            tx.mark_imported(fingerprint)
         })?;
         std::fs::remove_file(&legacy)
             .map_err(|e| format!("Couldn't remove the old clipboard file: {e}"))?;
+        remove_legacy_leftovers(dir);
     }
     Ok(db)
 }
 
-/// Re-classifies on the way in: today's detector may catch a secret that an
-/// older one let through.
+/// Temporary files a crash in the old store may have left, with clips in them.
+fn remove_legacy_leftovers(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(".pockets.") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// Re-checks on the way in, since older versions let some secrets through. A
+/// pinned clip was saved on purpose and has no other copy, so it loses its
+/// text only to an unmistakable credential, not to a contextual guess.
 fn import_entry(tx: &Tx, entry: &LegacyEntry) -> Result<(), String> {
-    let text = entry.text.as_deref().filter(|t| !likely_secret(t));
+    let secret = |text: &str| {
+        if entry.pinned {
+            is_secret(text)
+        } else {
+            likely_secret(text)
+        }
+    };
+    let text = entry.text.as_deref().filter(|t| !secret(t));
     let (kind, tags) = text.map_or((Kind::Text, Vec::new()), classify);
-    tx.save(NewClip {
+    // A removed pin is stamped now, or retention would hide that it happened.
+    let dropped_pin = entry.pinned && entry.text.is_some() && text.is_none();
+    let saved = tx.save(NewClip {
         text,
         kind,
         tags: &tags,
         source: entry.source.clone().map(ClipSource::into_store),
-        now_ms: entry.created_ms,
-        pin: entry.pinned,
+        now_ms: if dropped_pin {
+            now_ms()
+        } else {
+            entry.created_ms
+        },
+        pin: false,
     })?;
+    if entry.pinned && text.is_some() {
+        tx.keep_pin(&saved.id)?;
+    }
     Ok(())
 }
 
@@ -333,31 +380,6 @@ fn retain_store(app: &AppHandle) {
         Ok(false) => {}
         Err(err) => crate::applog!("clipboard: retention skipped: {err}"),
     }
-}
-
-pub fn likely_secret(text: &str) -> bool {
-    static RULES: OnceLock<Vec<regex::Regex>> = OnceLock::new();
-    let rules = RULES.get_or_init(|| {
-        [
-            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----",
-            r#"(?i)(?:\b|_)(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b["']?\s*[:=]\s*\S+"#,
-            // Environment style: AWS_SECRET_ACCESS_KEY=, DB_PASSWORD=, GITHUB_TOKEN=.
-            r#"(?:^|[^A-Za-z0-9])(?:[A-Z0-9]+_)*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY)(?:_[A-Z0-9]+)*["']?\s*[:=]\s*\S+"#,
-            // Credentials inside a URL: scheme://user:password@host.
-            r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@",
-            r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b",
-            r"\bgithub_pat_[A-Za-z0-9_]{20,}\b",
-            r"\bsk-[A-Za-z0-9_-]{20,}\b",
-            r"\bAKIA[0-9A-Z]{16}\b",
-            r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b",
-            r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*",
-            r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b",
-        ]
-        .iter()
-        .map(|pattern| regex::Regex::new(pattern).expect("valid secret regex"))
-        .collect()
-    });
-    rules.iter().any(|rule| rule.is_match(text))
 }
 
 /// The clip's Type, plus the descriptor tags that can be told from the text.
@@ -739,16 +761,16 @@ fn apply_enabled(app: &AppHandle, enabled: bool) {
         *state.last_change.lock().unwrap() = crate::pasteboard::change_count().ok();
         *state.last_retention.lock().unwrap() = Instant::now();
         let shortcut = state.shortcut.lock().unwrap().clone();
-        if let Err(err) = crate::shortcut::register_pocket(app, &shortcut) {
-            *state.shortcut_error.lock().unwrap() = Some(err);
-        } else {
-            *state.shortcut_error.lock().unwrap() = None;
-        }
+        let result = crate::shortcut::register_pocket(app, &shortcut);
+        state.registered.store(result.is_ok(), Ordering::SeqCst);
+        *state.shortcut_error.lock().unwrap() = result.err();
         let worker_generation = state.generation.load(Ordering::SeqCst);
         let worker_app = app.clone();
         std::thread::spawn(move || monitor_loop(worker_app, worker_generation));
     } else {
-        crate::shortcut::unregister(app, &state.shortcut.lock().unwrap());
+        if state.registered.swap(false, Ordering::SeqCst) {
+            crate::shortcut::unregister(app, &state.shortcut.lock().unwrap());
+        }
         *state.shortcut_error.lock().unwrap() = None;
     }
 }
@@ -893,25 +915,22 @@ pub fn pocket_hotkey(app: &AppHandle, explicit: bool) {
         let (tx, rx) = std::sync::mpsc::channel::<AppHandle>();
         std::thread::spawn(move || {
             while let Ok(app) = rx.recv() {
-                match add_current(&app) {
+                let (message, error) = match add_current(&app) {
                     Ok(action) if action.id.is_some() => {
                         let message = if action.status == "already_in_pocket" {
                             "Already in Pocket"
                         } else {
                             "Added to Pocket"
                         };
-                        let _ = app.emit("transcript-copied", message.to_string());
+                        (message.to_string(), false)
                     }
-                    Ok(_) => {
-                        let _ = app.emit(
-                            "transcript-copied",
-                            "Not added — clipboard history changed. Try again.".to_string(),
-                        );
-                    }
-                    Err(err) => {
-                        let _ = app.emit("transcript-copied", err);
-                    }
-                }
+                    Ok(_) => (
+                        "Not added — clipboard history changed. Try again.".to_string(),
+                        true,
+                    ),
+                    Err(err) => (err, true),
+                };
+                crate::screen_ocr::notice(&app, message, error);
             }
         });
         tx
@@ -965,6 +984,7 @@ pub fn clear_clipboard_entries(app: AppHandle) -> Result<(), String> {
     {
         let _guard = STORE_LOCK.lock().unwrap();
         let dir = store_dir(&app)?;
+        remove_legacy_leftovers(&dir);
         for path in [
             legacy_path(&dir),
             db_path(&dir),
@@ -1038,16 +1058,24 @@ pub fn set_pocket_shortcut(
     let enabled = state.is_enabled();
     crate::config::update(&app, |cfg| cfg.pocket_shortcut = Some(new_cfg.clone()))?;
     if enabled {
-        if let Err(err) = crate::shortcut::replace_registration(
-            &app,
-            &old,
-            &new_cfg,
-            crate::shortcut::Owner::Pocket,
-            "Add to Pocket",
-        ) {
+        // An old chord that never registered isn't ours to unregister.
+        let result = if state.registered.load(Ordering::SeqCst) {
+            crate::shortcut::replace_registration(
+                &app,
+                &old,
+                &new_cfg,
+                crate::shortcut::Owner::Pocket,
+                "Add to Pocket",
+            )
+        } else {
+            crate::shortcut::register_pocket(&app, &new_cfg)
+        };
+        if let Err(err) = result {
             let _ = crate::config::update(&app, |cfg| cfg.pocket_shortcut = Some(old));
             return Err(err);
         }
+        state.registered.store(true, Ordering::SeqCst);
+        *state.shortcut_error.lock().unwrap() = None;
     }
     *state.shortcut.lock().unwrap() = new_cfg.clone();
     Ok(new_cfg)
@@ -1056,50 +1084,6 @@ pub fn set_pocket_shortcut(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn secret_canaries_are_detected_but_ordinary_code_is_not() {
-        for secret in [
-            "api_key = \"canary-value\"",
-            "-----BEGIN PRIVATE KEY-----\nabc",
-            "token: ghp_12345678901234567890",
-            "Bearer abcdefghijklmnop123456",
-            "AKIA1234567890ABCDEF",
-        ] {
-            assert!(likely_secret(secret), "should detect {secret}");
-        }
-        for ordinary in [
-            "let password_policy = \"at least 12 characters\";",
-            "https://example.com",
-            "fix the secret handling",
-            "const apiKeyName = 'API_KEY';",
-        ] {
-            assert!(!likely_secret(ordinary), "false positive: {ordinary}");
-        }
-    }
-
-    #[test]
-    fn env_json_and_url_credentials_are_detected() {
-        for secret in [
-            "AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE9928",
-            "DB_PASSWORD=canary-value",
-            "export GITHUB_TOKEN=canary-value",
-            "STRIPE_API_KEY=\"canary-value\"",
-            "db_password = canary-value",
-            "{\"password\": \"canary-value\"}",
-            "postgres://admin:canary-value@db.example.com/app",
-        ] {
-            assert!(likely_secret(secret), "should detect {secret}");
-        }
-        for ordinary in [
-            "MAX_TOKENS=4096",
-            "let token = lexer.next();",
-            "ssh://git@github.com/org/repo.git",
-            "http://localhost:3000/@scope/pkg",
-        ] {
-            assert!(!likely_secret(ordinary), "false positive: {ordinary}");
-        }
-    }
 
     #[test]
     fn likely_secrets_have_no_stored_text_and_ordinary_text_is_exact() {
@@ -1138,7 +1122,7 @@ mod tests {
         };
         let legacy = serde_json::json!({ "next_sequence": 4, "entries": [
             entry(1, "git status", true),
-            entry(2, "DB_PASSWORD=canary-value", true),
+            entry(2, "DB_PASSWORD=canary-value", false),
             entry(3, "plain note", false),
         ]});
         std::fs::write(legacy_path(&dir), legacy.to_string()).unwrap();
@@ -1155,6 +1139,43 @@ mod tests {
         assert_eq!(clips[2].source.as_ref().unwrap().app_name, "Terminal");
         let bytes = std::fs::read(db_path(&dir)).unwrap();
         assert!(!bytes.windows(12).any(|w| w == b"canary-value"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn upgrading_never_destroys_a_pin_on_a_guess() {
+        let dir = std::env::temp_dir().join(format!("mouthpiece-import-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let entry = |n: u64, text: &str, pinned: bool| serde_json::json!({ "sequence": n, "created_ms": n, "text": text, "pinned": pinned });
+        let key = format!("ghp_{}", "a1B2".repeat(9));
+        let mut entries = vec![
+            entry(1, "DB_PASSWORD=canary-value", true),
+            entry(2, &key, true),
+        ];
+        // More pins than the cap, as after a downgrade and re-pinning.
+        entries.extend((3..33).map(|n| entry(n, &format!("note {n}"), true)));
+        let legacy = serde_json::json!({ "entries": entries }).to_string();
+        std::fs::write(legacy_path(&dir), &legacy).unwrap();
+        std::fs::write(dir.join(".pockets.1.x.tmp"), "leftover").unwrap();
+
+        let mut db = open_at(&dir).unwrap();
+        db.transaction(|tx| tx.enforce_limits(7, now_ms())).unwrap();
+        let clips = db.transaction(|tx| tx.search("")).unwrap();
+        assert_eq!(clips.len(), 32);
+        assert!(clips
+            .iter()
+            .any(|c| c.pinned && c.body.as_deref() == Some("DB_PASSWORD=canary-value")));
+        // The real token is gone, and its marker says so.
+        assert_eq!(clips.iter().filter(|c| c.sensitive).count(), 1);
+        assert!(!dir.join(".pockets.1.x.tmp").exists());
+
+        // The same file again (its removal failed) changes nothing.
+        std::fs::write(legacy_path(&dir), &legacy).unwrap();
+        let again = open_at(&dir)
+            .unwrap()
+            .transaction(|tx| tx.search(""))
+            .unwrap();
+        assert_eq!(again.len(), 32);
         let _ = std::fs::remove_dir_all(dir);
     }
 

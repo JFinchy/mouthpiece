@@ -42,6 +42,14 @@ test.describe("widget", () => {
     await expect(page.getByText("Ready")).toBeVisible({ timeout: 4000 });
   });
 
+  test("a clipboard or OCR notice leaves a live dictation recording", async ({ page, consoleErrors: _ }) => {
+    await open(page, "widget");
+    await emit(page, "recording-started");
+    await emit(page, "widget-notice", { message: "Added to Pocket", error: false });
+    await expect(page.getByRole("button", { name: "Stop recording" })).toBeEnabled();
+    await expect(page.getByTestId("level-meter")).toBeVisible();
+  });
+
   test("a silent mic is called out while recording and clears when sound returns", async ({
     page,
     consoleErrors: _,

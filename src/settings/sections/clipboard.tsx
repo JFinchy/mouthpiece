@@ -489,7 +489,7 @@ function PocketManager() {
                   <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(false)}>Cancel</button>
                 </>
               ) : (
-                <button className="btn btn-ghost btn-sm" disabled={!settings?.entries} onClick={() => setConfirmClear(true)}>Clear all</button>
+                <button className="btn btn-ghost btn-sm" disabled={!settings?.entries && settings?.status !== "storage_error"} onClick={() => setConfirmClear(true)}>Clear all</button>
               )}
             </div>
           </div>

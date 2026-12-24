@@ -65,8 +65,7 @@ This supersedes the 40 MiB / 24 MP refusal limits and "no screen-region OCR,
 no automatic OCR" above.
 
 - An image whose longest side exceeds the setting (default 2560px, 1440 to
-  3840) is downscaled, converted to grayscale on white and contrast
-  stretched. The short side isn't taken below 1440px, so long scrolling
+  3840) is downscaled and converted to grayscale on white. The short side isn't taken below 1440px, so long scrolling
   captures stay legible. Refused only if unreadable, over 100 MiB, or over
   200 MP.
 - Region OCR (default ⇧⌘O, can be switched off) uses `screencapture -i`,
@@ -153,7 +152,9 @@ no automatic OCR" above.
   `secure_delete` on. Transcript History retention/Insights/webhooks do not
   apply.
 - An existing `pockets.json` is imported once, re-scanned by the current
-  secret detector, and removed after the import commits. An older Mouthpiece
+  secret detector, and removed after the import commits. Pinned entries lose
+  their text only to unmistakable credentials (`secrets::is_secret`), never
+  to a contextual guess. An older Mouthpiece
   therefore sees an empty history after a downgrade.
 - Identical text is one clip (SHA-256): copying it again moves it to the top
   and keeps its id, tags and Pocket membership. This replaces the earlier
