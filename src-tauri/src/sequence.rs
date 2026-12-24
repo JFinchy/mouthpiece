@@ -69,6 +69,11 @@ fn paste_key_down() -> bool {
 }
 
 fn report(app: &AppHandle, remaining: usize) {
+    let message = match remaining {
+        0 => "Sequence finished".to_string(),
+        n => format!("⌘V pastes the next · {n} left"),
+    };
+    crate::screen_ocr::notice(app, message, false);
     let _ = app.emit("sequence-changed", Progress { remaining });
 }
 

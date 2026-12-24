@@ -27,18 +27,6 @@ type ClipboardSettings = {
   pinned: number;
   text_bytes: number;
 };
-type ClipSource = { app_name: string; bundle_id: string; declared: boolean };
-type Clip = {
-  id: string;
-  created_ms: number;
-  preview: string;
-  source: ClipSource | null;
-  pinned: boolean;
-  sensitive: boolean;
-  tags: string[];
-};
-type PocketAction = { status: "added" | "already_in_pocket" | "sensitive"; id: string | null };
-
 function OcrOptions() {
   const [settings, setSettings] = useState<OcrSettings | null>(null);
   const [edge, setEdge] = useState<number | null>(null);
@@ -349,15 +337,9 @@ function statusLabel(status: CaptureStatus): string {
 function PocketManager() {
   const lock = useHistoryLock();
   const [settings, setSettings] = useState<ClipboardSettings | null>(null);
-  const [entries, setEntries] = useState<Clip[]>([]);
-  const [query, setQuery] = useState("");
-  const [view, setView] = useState<"all" | "pocket" | "sensitive">("all");
-  const [tag, setTag] = useState("all");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-  const listRequest = useRef(0);
   const locked = lock.status?.locked ?? false;
 
   const refreshSettings = useCallback(() => {
@@ -366,68 +348,21 @@ function PocketManager() {
       .catch((err) => notifyError("get_clipboard_settings", err));
   }, []);
 
-  const loadEntries = useCallback((search: string) => {
-    const request = ++listRequest.current;
-    invoke<Clip[]>("list_clipboard_entries", { query: search || null })
-      .then((clips) => {
-        if (request !== listRequest.current) return;
-        setEntries(clips);
-        setSelected((current) => new Set([...current].filter((id) => clips.some((clip) => clip.id === id))));
-      })
-      .catch((err) => {
-        if (request === listRequest.current && String(err) !== "History is locked.") setError(String(err));
-      });
-  }, []);
-
   useEffect(() => {
     refreshSettings();
     const unlisten = listen("clipboard-changed", () => {
       refreshSettings();
-      if (!locked) loadEntries(query);
     });
     return () => {
       unlisten.then((stop) => stop());
     };
-  }, [refreshSettings, loadEntries, locked, query]);
-
-  useEffect(() => {
-    if (lock.status && !lock.status.locked) loadEntries(query);
-    if (lock.status?.locked) {
-      listRequest.current += 1;
-      setEntries([]);
-      setSelected(new Set());
-    }
-  }, [lock.status, loadEntries, query]);
-
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) {
-        listRequest.current += 1;
-        setEntries([]);
-        setSelected(new Set());
-      } else if (!locked) {
-        loadEntries(query);
-        refreshSettings();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
-  }, [loadEntries, locked, query, refreshSettings]);
+  }, [refreshSettings]);
 
   function run(action: () => Promise<void>) {
     setError(null);
     setNotice(null);
     action().catch((err) => setError(String(err)));
   }
-
-  const visible = entries.filter((entry) => {
-    if (view === "pocket" && !entry.pinned) return false;
-    if (view === "sensitive" && !entry.sensitive) return false;
-    if (tag !== "all" && !entry.tags.includes(tag)) return false;
-    return true;
-  });
-  const tags = [...new Set(entries.flatMap((entry) => entry.tags))].sort();
-  const selectedCount = [...selected].filter((id) => entries.some((entry) => entry.id === id && !entry.sensitive)).length;
 
   return (
     <div className="mb-4 rounded-lg border border-base-content/10 bg-base-100 p-4" data-testid="pocket-manager">
@@ -485,7 +420,6 @@ function PocketManager() {
                 onChange={(event) => run(async () => {
                   await invoke("set_clipboard_retention_days", { days: Number(event.target.value) });
                   await refreshSettings();
-                  loadEntries(query);
                 })}
               >
                 {[1, 7, 30, 90].map((days) => <option key={days} value={days}>{days} days</option>)}
@@ -516,32 +450,16 @@ function PocketManager() {
         <div className="mt-4"><LockedHistory lock={lock} subject="your clipboard history" /></div>
       ) : (
         <>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button className="btn btn-primary btn-sm" onClick={() => run(async () => {
-              const action = await invoke<PocketAction>("add_pocket_from_clipboard");
-              setNotice(action.status === "already_in_pocket" ? "Already in your Pocket" : "Added to Pocket");
-              await refreshSettings();
-              loadEntries(query);
-            })} data-testid="add-current-pocket">
-              Add current clipboard to Pocket
-            </button>
-            <button className="btn btn-sm" disabled={selectedCount === 0} onClick={() => run(async () => {
-              await invoke("copy_clipboard_entries", { ids: [...selected] });
-              setNotice(`Copied ${selectedCount} clips as one`);
-              setSelected(new Set());
-            })} data-testid="copy-selected-clips">
-              Copy {selectedCount || ""}{selectedCount ? " as one" : "selected"}
-            </button>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="text-xs opacity-60">Browse, search, tag and paste clips in the popup. Clear all keeps Vault clips.</span>
             <div className="ml-auto flex gap-2">
               {confirmClear ? (
                 <>
                   <button className="btn btn-error btn-sm" onClick={() => run(async () => {
                     await invoke("clear_clipboard_entries");
                     setConfirmClear(false);
-                    setSelected(new Set());
                     setNotice("Clipboard history cleared");
                     await refreshSettings();
-                    loadEntries(query);
                   })}>Confirm clear all</button>
                   <button className="btn btn-ghost btn-sm" onClick={() => setConfirmClear(false)}>Cancel</button>
                 </>
@@ -550,87 +468,8 @@ function PocketManager() {
               )}
             </div>
           </div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-            <input
-              className="input input-bordered input-sm w-full"
-              placeholder="Search text, app, or tag"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              aria-label="Search clipboard history"
-            />
-            <select className="select select-bordered select-sm" value={view} onChange={(event) => setView(event.target.value as typeof view)} aria-label="Clipboard view">
-              <option value="all">All clips</option>
-              <option value="pocket">Pocket only</option>
-              <option value="sensitive">Sensitive markers</option>
-            </select>
-            <select className="select select-bordered select-sm" value={tag} onChange={(event) => setTag(event.target.value)} aria-label="Filter by tag">
-              <option value="all">All tags</option>
-              {tags.map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </div>
           {error && <p className="mt-3 rounded-md bg-error/10 px-3 py-2 text-xs text-error" role="alert">{error}</p>}
           {notice && <p className="mt-3 rounded-md bg-success/10 px-3 py-2 text-xs text-success">{notice}</p>}
-          {visible.length === 0 ? (
-            <p className="mt-4 rounded-md bg-base-200 px-3 py-5 text-center text-xs opacity-60" data-testid="empty-clips">
-              {entries.length === 0 ? "No saved clips yet. Copy text after enabling history, or add the current clipboard explicitly." : "No clips match these filters."}
-            </p>
-          ) : (
-            <ul className="mt-3 flex max-h-[32rem] flex-col gap-2 overflow-y-auto" aria-label="Clipboard entries">
-              {visible.map((entry) => (
-                <li key={entry.id} className="rounded-md bg-base-200 p-3" data-sensitive={entry.sensitive}>
-                  <div className="flex items-start gap-2">
-                    {!entry.sensitive && (
-                      <input
-                        type="checkbox"
-                        className="checkbox checkbox-xs mt-1"
-                        checked={selected.has(entry.id)}
-                        onChange={() => setSelected((current) => {
-                          const next = new Set(current);
-                          if (next.has(entry.id)) next.delete(entry.id); else next.add(entry.id);
-                          return next;
-                        })}
-                        aria-label={`Select clip ${entry.id}`}
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <pre className="max-h-28 overflow-hidden whitespace-pre-wrap break-words font-mono text-xs">{entry.preview}</pre>
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px] opacity-60">
-                        <span>{new Date(entry.created_ms).toLocaleString()}</span>
-                        <span>·</span>
-                        <span>
-                          {entry.source
-                            ? `${entry.source.app_name} · ${entry.source.declared ? "declared source" : "frontmost when detected"}`
-                            : "Source unknown"}
-                        </span>
-                        {entry.tags.map((value) => <span key={value} className="badge badge-ghost badge-xs">{value}</span>)}
-                        {entry.pinned && <span className="badge badge-primary badge-xs">Pocket</span>}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="mt-2 flex flex-wrap justify-end gap-1">
-                    {!entry.sensitive && (
-                      <>
-                        <button className="btn btn-ghost btn-xs" onClick={() => run(async () => {
-                          await invoke("copy_clipboard_entry", { id: entry.id });
-                          setNotice("Clip copied exactly");
-                        })}>Copy</button>
-                        <button className="btn btn-ghost btn-xs" onClick={() => run(async () => {
-                          await invoke("set_clipboard_entry_pinned", { id: entry.id, pinned: !entry.pinned });
-                          await refreshSettings();
-                          loadEntries(query);
-                        })}>{entry.pinned ? "Unpin" : "Pin"}</button>
-                      </>
-                    )}
-                    <button className="btn btn-ghost btn-xs text-error" onClick={() => run(async () => {
-                      await invoke("delete_clipboard_entry", { id: entry.id });
-                      await refreshSettings();
-                      loadEntries(query);
-                    })}>Delete</button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
         </>
       )}
     </div>

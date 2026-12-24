@@ -17,7 +17,10 @@ type Clip = {
   sensitive: boolean;
   kind: string;
   labels: string[];
+  vault: boolean;
 };
+
+type Pocket = { id: number; name: string; delimiter: string; active: boolean; items: string[] };
 
 type Transform = "pretty_json" | "strip_ansi" | "decode" | "code_fence" | "flatten";
 
@@ -29,7 +32,8 @@ const TRANSFORMS: { id: Transform; label: string }[] = [
   { id: "flatten", label: "Flatten to one line" },
 ];
 
-const TYPES = ["Code", "Command", "JSON", "Text", "URL", "Image", "File", "OCR"];
+const TYPES = ["Code", "Command", "JSON", "Text", "URL", "Image", "File", "OCR", "Vault", "Sensitive"];
+const VAULT_LABELS = ["password", "key", "token"];
 const MONO = new Set(["Code", "Command", "JSON", "URL"]);
 const DENSITY_KEY = "popup-density";
 
@@ -80,6 +84,11 @@ export default function PopupView() {
   const [transformed, setTransformed] = useState<{ id: string; transform: Transform; value: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [picture, setPicture] = useState<{ id: string; url: string } | null>(null);
+  const [everything, setEverything] = useState<Clip[]>([]);
+  const [pockets, setPockets] = useState<Pocket[]>([]);
+  const [newPocket, setNewPocket] = useState("");
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [remaining, setRemaining] = useState(0);
   const anchor = useRef(0);
   const request = useRef(0);
   const search = useRef<HTMLInputElement>(null);
@@ -89,10 +98,15 @@ export default function PopupView() {
     Promise.all([
       invoke<Clip[]>("list_clipboard_entries", { query: query || null }),
       invoke<string[]>("list_clipboard_tags"),
+      invoke<Pocket[]>("list_pockets"),
+      // Pockets show all their clips, whatever is being searched for.
+      query ? invoke<Clip[]>("list_clipboard_entries", { query: null }) : null,
     ])
-      .then(([next, tags]) => {
+      .then(([next, tags, nextPockets, unfiltered]) => {
         if (sequence !== request.current) return;
         setClips(next);
+        setPockets(nextPockets);
+        setEverything(unfiltered ?? next);
         setAllTags(tags);
         setSelected((current) => new Set([...current].filter((id) => next.some((c) => c.id === id))));
       })
@@ -116,6 +130,8 @@ export default function PopupView() {
       setAllTags([]);
       setSelected(new Set());
       setText(null);
+      setPockets([]);
+      setEverything([]);
       setPicture(null);
       setTransformed(null);
       return;
@@ -126,6 +142,17 @@ export default function PopupView() {
       unlisten.then((stop) => stop());
     };
   }, [locked, load]);
+
+  useEffect(() => {
+    invoke<{ unlocked: boolean }>("get_vault_status").then((s) => setVaultOpen(s.unlocked)).catch(console.error);
+    invoke<{ remaining: number }>("get_sequence").then((s) => setRemaining(s.remaining)).catch(console.error);
+    const vault = listen<{ unlocked: boolean }>("vault-changed", (e) => setVaultOpen(e.payload.unlocked));
+    const sequence = listen<{ remaining: number }>("sequence-changed", (e) => setRemaining(e.payload.remaining));
+    return () => {
+      vault.then((stop) => stop());
+      sequence.then((stop) => stop());
+    };
+  }, []);
 
   // Each time it opens, start from the newest clip with an empty search.
   useEffect(() => {
@@ -155,8 +182,9 @@ export default function PopupView() {
   });
   const active = visible.find((clip) => clip.id === activeId) ?? visible[0] ?? null;
   const chosen = visible.filter((clip) => selected.has(clip.id));
-  const pocket = clips.filter((clip) => clip.pinned);
-  const activeTextId = active && !active.sensitive ? active.id : null;
+  const pocket = pockets.find((p) => p.active) ?? null;
+  const pocketClips = (pocket?.items ?? []).flatMap((id) => everything.find((c) => c.id === id) ?? []);
+  const activeTextId = active && !active.sensitive && !active.vault ? active.id : null;
   const fullText = text && text.id === activeTextId ? text.value : null;
   // A transform that arrives late never shows on, or pastes, another clip.
   const shown = transformed && transformed.id === active?.id ? transformed : null;
@@ -204,8 +232,13 @@ export default function PopupView() {
     action().catch((err) => setMessage(String(err)));
   }
 
+  function unlockVault() {
+    run(() => invoke("unlock_vault"));
+  }
+
   function use(clip: Clip | null, paste: boolean, transform: Transform | null = null) {
     if (!clip || clip.sensitive) return;
+    if (clip.vault && !vaultOpen) return unlockVault();
     run(async () => {
       await invoke("use_clipboard_entry", { id: clip.id, transform, paste });
       if (!paste) setMessage("Copied");
@@ -219,12 +252,16 @@ export default function PopupView() {
     });
   }
 
-  function togglePocket(clip: Clip | null) {
-    if (!clip || clip.sensitive) return;
+  function pocketAction(command: string, args: Record<string, unknown> = {}) {
     run(async () => {
-      await invoke("set_clipboard_entry_pinned", { id: clip.id, pinned: !clip.pinned });
+      await invoke(command, args);
       load();
     });
+  }
+
+  function togglePocket(clip: Clip | null) {
+    if (!clip || !pocket || clip.sensitive || clip.vault) return;
+    pocketAction("set_pocket_item", { pocket: pocket.id, id: clip.id, member: !pocket.items.includes(clip.id) });
   }
 
   function toggleDensity() {
@@ -271,7 +308,8 @@ export default function PopupView() {
         escape();
         return;
       }
-      if (locked || target.hasAttribute("data-tag-input") || target.tagName === "SELECT") return;
+      const typing = target.hasAttribute("data-tag-input") || target.hasAttribute("data-field");
+      if (locked || typing || target.tagName === "SELECT") return;
       const command = event.metaKey;
       if (command && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
@@ -346,6 +384,23 @@ export default function PopupView() {
         <button className="btn btn-sm" aria-pressed={slim} onClick={toggleDensity} title="Toggle density (⌘D)">
           {slim ? "Slim" : "Comfortable"}
         </button>
+        <select
+          className="select select-bordered select-sm w-32 shrink-0"
+          aria-label="Save clipboard to Vault"
+          value=""
+          disabled={locked}
+          onChange={(event) => {
+            const label = event.target.value;
+            run(async () => {
+              await invoke("save_clipboard_to_vault", { label });
+              setMessage("Saved to Vault");
+              load();
+            });
+          }}
+        >
+          <option value="" disabled>Save to Vault</option>
+          {VAULT_LABELS.map((value) => <option key={value} value={value}>as #{value}</option>)}
+        </select>
       </header>
       <datalist id="popup-tags">{allTags.map((value) => <option key={value} value={value} />)}</datalist>
 
@@ -435,32 +490,98 @@ export default function PopupView() {
                 Preview &amp; Transforms
               </button>
               <button role="tab" aria-selected={tab === "pocket"} className={`tab ${tab === "pocket" ? "tab-active" : ""}`} onClick={() => setTab("pocket")}>
-                Pocket ({pocket.length})
+                Pocket ({pocket?.items.length ?? 0})
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {tab === "pocket" ? (
                 <>
+                  <div className="mb-2 flex gap-2">
+                    <select
+                      className="select select-bordered select-xs min-w-0 flex-1"
+                      aria-label="Active Pocket"
+                      value={pocket?.id ?? ""}
+                      onChange={(event) => pocketAction("set_active_pocket", { pocket: Number(event.target.value) })}
+                    >
+                      {pockets.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.items.length})</option>)}
+                    </select>
+                    <input
+                      data-field
+                      className="input input-bordered input-xs w-32"
+                      placeholder="New Pocket"
+                      aria-label="New Pocket name"
+                      value={newPocket}
+                      onChange={(event) => setNewPocket(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && newPocket.trim()) {
+                          pocketAction("create_pocket", { name: newPocket });
+                          setNewPocket("");
+                        }
+                      }}
+                    />
+                  </div>
                   <ul className="space-y-1" aria-label="Pocket">
-                    {pocket.map((clip) => (
+                    {pocketClips.map((clip) => (
                       <li key={clip.id} className="flex items-center gap-2 rounded-md bg-base-100 px-2 py-1 text-xs">
                         <span className="min-w-0 flex-1 truncate">{clip.preview}</span>
                         <button className="btn btn-ghost btn-xs" aria-label={`Remove ${clip.preview.slice(0, 40)} from Pocket`} onClick={() => togglePocket(clip)}>×</button>
                       </li>
                     ))}
                   </ul>
-                  <button
-                    className="btn btn-primary btn-sm mt-3"
-                    disabled={!pocket.length}
-                    onClick={() => run(async () => {
-                      await invoke("copy_clipboard_entries", { ids: pocket.map((c) => c.id) });
-                      setMessage(`Copied ${pocket.length} clips as one`);
-                    })}
-                  >
-                    Copy combined
-                  </button>
+                  {pocket && (
+                    <>
+                      <label className="mt-3 flex items-center gap-2 text-xs">
+                        <span className="opacity-60">Separator (\n is a new line)</span>
+                        <input
+                          data-field
+                          key={`${pocket.id}:${pocket.delimiter}`}
+                          className="input input-bordered input-xs w-24 font-mono"
+                          aria-label="Separator"
+                          defaultValue={pocket.delimiter.replace(/\n/g, "\\n")}
+                          onBlur={(event) => {
+                            const delimiter = event.target.value.replace(/\\n/g, "\n");
+                            if (delimiter !== pocket.delimiter) pocketAction("set_pocket_delimiter", { pocket: pocket.id, delimiter });
+                          }}
+                        />
+                      </label>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button className="btn btn-primary btn-sm" disabled={!pocketClips.length} onClick={() => run(() => invoke("use_pocket_combined", { pocket: pocket.id, paste: true }))}>
+                          Paste combined
+                        </button>
+                        <button className="btn btn-sm" disabled={!pocketClips.length} onClick={() => run(async () => {
+                          await invoke("use_pocket_combined", { pocket: pocket.id, paste: false });
+                          setMessage(`Copied ${pocketClips.length} clips as one`);
+                        })}>Copy combined</button>
+                        <button className="btn btn-sm" disabled={!pocketClips.length} onClick={() => run(() => invoke("start_pocket_sequence", { pocket: pocket.id }))}>
+                          Paste one by one
+                        </button>
+                        {pocket.id !== 1 && (
+                          <button className="btn btn-ghost btn-sm ml-auto" onClick={() => pocketAction("delete_pocket", { pocket: pocket.id })}>Delete Pocket</button>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </>
-              ) : !active ? null : active.sensitive ? (
+              ) : !active ? null : active.vault ? (
+                <>
+                  <p className="mb-2 text-xs opacity-60">
+                    Encrypted. {vaultOpen ? "Unlocked; locks after 2 minutes unused." : "Unlock with Touch ID to paste or copy."}
+                  </p>
+                  <div className="mb-2 flex flex-wrap gap-1">{chips(active)}</div>
+                  <div className="flex flex-wrap gap-2">
+                    {vaultOpen ? (
+                      <>
+                        <button className="btn btn-primary btn-xs" onClick={() => use(active, true)}>Paste</button>
+                        <button className="btn btn-xs" onClick={() => use(active, false)}>Copy</button>
+                        <button className="btn btn-xs" onClick={() => run(() => invoke("lock_vault"))}>Lock</button>
+                      </>
+                    ) : (
+                      <button className="btn btn-primary btn-xs" onClick={unlockVault}>Unlock Vault</button>
+                    )}
+                    <button className="btn btn-ghost btn-xs ml-auto" onClick={() => pocketAction("delete_clipboard_entry", { id: active.id })}>Delete</button>
+                  </div>
+                </>
+              ) : active.sensitive ? (
                 <p className="text-xs opacity-60">Likely a password or token, so its text was never stored.</p>
               ) : (
                 <>
@@ -480,7 +601,7 @@ export default function PopupView() {
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button className="btn btn-primary btn-xs" onClick={() => use(active, true, shown?.transform)}>Paste</button>
                     <button className="btn btn-xs" onClick={() => use(active, false, shown?.transform)}>Copy</button>
-                    <button className="btn btn-xs" onClick={() => togglePocket(active)}>{active.pinned ? "Remove from Pocket" : "Add to Pocket"}</button>
+                    <button className="btn btn-xs" onClick={() => togglePocket(active)}>{pocket?.items.includes(active.id) ? "Remove from Pocket" : "Add to Pocket"}</button>
                     <button className="btn btn-ghost btn-xs ml-auto" onClick={() => run(async () => {
                       await invoke("delete_clipboard_entry", { id: active.id });
                       load();
@@ -541,6 +662,9 @@ export default function PopupView() {
 
       <footer className="flex gap-3 border-t border-base-content/10 px-3 py-1 text-[10px] opacity-70">
         <span>↑↓ Move</span><span>↵ Paste</span><span>⌘1–9 Paste</span><span>Space Pocket</span><span>⌘T Tag</span><span>⌘D Density</span><span>Esc Close</span>
+        {remaining > 0 && (
+          <button className="underline" onClick={() => run(() => invoke("stop_sequence"))}>Stop sequence ({remaining} left)</button>
+        )}
         <span className="ml-auto text-warning" role="status">{message}</span>
       </footer>
     </main>

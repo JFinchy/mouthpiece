@@ -91,6 +91,38 @@ test.describe("clipboard popup", () => {
     for (const call of used) expect(call).toMatchObject({ id: "clip-code", transform: "flatten" });
   });
 
+  test("a Vault clip stays masked and needs unlocking before it pastes", async ({ page }) => {
+    await open(page, "popup", {
+      clips: [{ id: "v", created_ms: 1, preview: "••••••••", source: null, pinned: false, sensitive: false, tags: ["Vault", "password"] }],
+    });
+    await expect(page.getByRole("button", { name: "Unlock Vault" })).toBeVisible();
+    await page.keyboard.press("Enter");
+    expect(await calls(page, "use_clipboard_entry")).toHaveLength(0);
+    expect(await calls(page, "unlock_vault")).toHaveLength(1);
+    await page.getByRole("button", { name: "Paste", exact: true }).click();
+    expect(await calls(page, "use_clipboard_entry")).toHaveLength(1);
+    expect(await calls(page, "get_clipboard_text")).toHaveLength(0);
+  });
+
+  test("named Pockets hold their own clips and paste combined or one by one", async ({ page }) => {
+    await open(page, "popup");
+    await page.getByRole("tab", { name: /Pocket/ }).click();
+    const name = page.getByRole("textbox", { name: "New Pocket name" });
+    await name.fill("Work");
+    await name.press("Enter");
+    const list = page.getByRole("list", { name: "Pocket" });
+    await expect(list.getByRole("listitem")).toHaveCount(0);
+    await code(page).getByRole("checkbox").focus();
+    await code(page).click();
+    await page.getByRole("button", { name: "Add to Pocket" }).click();
+    await page.getByRole("tab", { name: "Pocket (1)" }).click();
+    await page.getByRole("button", { name: "Paste combined" }).click();
+    expect(await calls(page, "use_pocket_combined")).toEqual([{ pocket: 2, paste: true }]);
+    await page.getByRole("button", { name: "Paste one by one" }).click();
+    await page.getByRole("button", { name: "Stop sequence (2 left)" }).click();
+    expect(await calls(page, "stop_sequence")).toHaveLength(1);
+  });
+
   test("a locked history shows nothing until unlocked", async ({ page }) => {
     await open(page, "popup", { historyLock: true });
     await expect(page.getByTestId("history-locked")).toBeVisible();

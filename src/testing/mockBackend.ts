@@ -182,6 +182,10 @@ function initialState(scenario: Scenario) {
         tags: ["Sensitive"],
       },
     ]) as { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[],
+    vaultUnlocked: false,
+    activePocket: 1,
+    delimiter: "\n\n",
+    pockets: [] as { id: number; name: string; delimiter: string; items: string[] }[],
     popup: { enabled: true, keep_images: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
     ocr: {
       max_edge: 2560,
@@ -974,7 +978,7 @@ export function installMockBackend() {
       const clips = state.clips
         .filter((clip) => !query || clip.preview.toLowerCase().includes(query) || clip.tags.join(" ").toLowerCase().includes(query) || (clip.source?.app_name.toLowerCase().includes(query) ?? false) || (clip.source?.bundle_id.toLowerCase().includes(query) ?? false))
         .sort((a, b) => b.created_ms - a.created_ms || a.id.localeCompare(b.id));
-      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags], kind: clip.tags[0], labels: clip.tags.slice(1) }));
+      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags], kind: clip.tags[0], labels: clip.tags.slice(1), vault: clip.tags[0] === "Vault" }));
     },
     add_pocket_from_clipboard: () => {
       if (historyLocked()) throw "History is locked.";
@@ -1050,6 +1054,63 @@ export function installMockBackend() {
       return "recognized text";
     },
     quick_look_clipboard_entry: () => null,
+    get_vault_status: () => ({ unlocked: state.vaultUnlocked }),
+    unlock_vault: () => {
+      state.vaultUnlocked = true;
+      void emit("vault-changed", { unlocked: true });
+      return { unlocked: true };
+    },
+    lock_vault: () => {
+      state.vaultUnlocked = false;
+      void emit("vault-changed", { unlocked: false });
+      return null;
+    },
+    save_clipboard_to_vault: () => null,
+    list_pockets: () => {
+      if (historyLocked()) throw "History is locked.";
+      // The first Pocket mirrors the clips' pinned flag, as in Rust.
+      return [
+        { id: 1, name: "Pocket", delimiter: state.delimiter, active: state.activePocket === 1, items: state.clips.filter((c) => c.pinned).map((c) => c.id) },
+        ...state.pockets.map((p) => ({ ...p, active: state.activePocket === p.id, items: [...p.items] })),
+      ];
+    },
+    create_pocket: (args) => {
+      const id = state.pockets.length + 2;
+      state.pockets.push({ id, name: String(args.name), delimiter: "\n\n", items: [] });
+      state.activePocket = id;
+      return null;
+    },
+    delete_pocket: (args) => {
+      state.pockets = state.pockets.filter((p) => p.id !== args.pocket);
+      state.activePocket = 1;
+      return null;
+    },
+    set_active_pocket: (args) => {
+      state.activePocket = Number(args.pocket);
+      return null;
+    },
+    set_pocket_delimiter: (args) => {
+      state.delimiter = String(args.delimiter);
+      return null;
+    },
+    set_pocket_item: (args) => {
+      const clip = state.clips.find((c) => c.id === args.id);
+      if (!clip) throw "That clip no longer exists.";
+      const pocket = state.pockets.find((p) => p.id === args.pocket);
+      if (!pocket) clip.pinned = Boolean(args.member);
+      else pocket.items = [...pocket.items.filter((i) => i !== clip.id), ...(args.member ? [clip.id] : [])];
+      return null;
+    },
+    use_pocket_combined: () => null,
+    start_pocket_sequence: () => {
+      void emit("sequence-changed", { remaining: 2 });
+      return null;
+    },
+    get_sequence: () => ({ remaining: 0 }),
+    stop_sequence: () => {
+      void emit("sequence-changed", { remaining: 0 });
+      return null;
+    },
     show_popup: () => null,
     hide_popup: () => null,
     get_popup_settings: () => ({ ...state.popup, shortcut: { ...state.popup.shortcut } }),
