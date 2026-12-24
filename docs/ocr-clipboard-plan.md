@@ -255,3 +255,17 @@ no automatic OCR" above.
 - Rich text, files, arbitrary image restoration, and a floating paste picker.
 - Sensitive plaintext storage/copy, end-to-end encryption, or Keychain-backed
   storage. Each needs an explicit threat model and migration design.
+
+## Phase 3: floating popup
+
+- The popup is a Tauri window converted to a non-activating `NSPanel`
+  (`popup.rs`), built on first use. No new dependency.
+- Clips are copied and pasted by id; the webview never supplies the text.
+- Files are stored as paths. Images are opt-in (`keep_images`), because a
+  picture can't be checked for secrets before it is written; they live
+  unencrypted in `clipboard/images/`, at most 30 unpinned, 25 MiB each.
+- The window asks to be excluded from capture, but macOS 15 and later ignore
+  that for ScreenCaptureKit, so the UI says it can appear in screen shares.
+
+Not built yet: drag and drop out of the popup, the tag-suggestion toast after
+Add to Pocket, and Voice Tag (Phase 5).

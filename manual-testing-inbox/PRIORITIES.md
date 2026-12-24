@@ -6,6 +6,7 @@ place with a one-line note.
 
 ## Critical
 
+- [ ] Floating clipboard popup (option-V): focus, paste into the app in front, full screen, image and file clips - see `clipboard-popup.md`
 - [ ] Region OCR (shift-cmd-O), Auto-OCR, large-image shrinking, Universal Clipboard skip - see `clipboard-ocr-region.md`
 - [ ] Clipboard SQLite store: import of existing history, secrets scrubbed, dedup, Clear all - see `clipboard-sqlite-store.md`
 - [ ] Apple Vision OCR, opt-in clipboard Pockets, pasteboard privacy, likely-secret non-storage, self-copy suppression, Compare pause, shortcut conflicts, and History-lock enforcement - see `ocr-clipboard-pockets.md`
