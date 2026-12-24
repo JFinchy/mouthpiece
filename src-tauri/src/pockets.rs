@@ -1077,6 +1077,111 @@ fn vault_text(app: &AppHandle, id: &str) -> Result<String, String> {
     crate::vault::decrypt(&crate::vault::key(app)?, id, &nonce, &data)
 }
 
+#[tauri::command(async)]
+pub fn list_pockets(app: AppHandle) -> Result<Vec<crate::clipstore::Pocket>, String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    with_store(&app, |tx| tx.pockets())
+}
+
+#[tauri::command(async)]
+pub fn create_pocket(app: AppHandle, name: String) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 32 {
+        return Err("Pocket names are 1 to 32 characters.".to_string());
+    }
+    mutate(&app, |tx| tx.create_pocket(name).map(|_| ()))
+}
+
+#[tauri::command(async)]
+pub fn delete_pocket(app: AppHandle, pocket: i64) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    let days = crate::config::load(&app).clipboard_retention_days;
+    mutate(&app, |tx| {
+        tx.delete_pocket(pocket)?;
+        tx.enforce_limits(days, now_ms()).map(|_| ())
+    })
+}
+
+#[tauri::command(async)]
+pub fn set_active_pocket(app: AppHandle, pocket: i64) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    mutate(&app, |tx| tx.set_active_pocket(pocket))
+}
+
+#[tauri::command(async)]
+pub fn set_pocket_delimiter(app: AppHandle, pocket: i64, delimiter: String) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    if delimiter.chars().count() > 16 {
+        return Err("Keep the separator to 16 characters.".to_string());
+    }
+    mutate(&app, |tx| tx.set_delimiter(pocket, &delimiter))
+}
+
+#[tauri::command(async)]
+pub fn set_pocket_item(
+    app: AppHandle,
+    pocket: i64,
+    id: String,
+    member: bool,
+) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    let days = crate::config::load(&app).clipboard_retention_days;
+    mutate(&app, |tx| {
+        tx.set_pocket_item(pocket, &id, member)?;
+        tx.enforce_limits(days, now_ms()).map(|_| ())
+    })
+}
+
+/// A Pocket's texts in order, with its separator.
+fn pocket_texts(app: &AppHandle, pocket: i64) -> Result<(Vec<String>, String), String> {
+    crate::privacy::require_history_unlocked(app)?;
+    with_store(app, |tx| {
+        let pocket = tx
+            .pockets()?
+            .into_iter()
+            .find(|p| p.id == pocket)
+            .ok_or("That Pocket no longer exists.")?;
+        let mut texts = Vec::new();
+        for id in &pocket.items {
+            let Some(clip) = tx.get(id)? else { continue };
+            if clip.kind == "image" {
+                return Err("Remove the pictures from this Pocket first.".to_string());
+            }
+            texts.extend(clip.body);
+        }
+        if texts.is_empty() {
+            return Err("That Pocket is empty.".to_string());
+        }
+        Ok((texts, pocket.delimiter))
+    })
+}
+
+/// Pastes (or copies) a whole Pocket as one text.
+#[tauri::command(async)]
+pub fn use_pocket_combined(app: AppHandle, pocket: i64, paste: bool) -> Result<(), String> {
+    let (texts, delimiter) = pocket_texts(&app, pocket)?;
+    let combined = texts.join(&delimiter);
+    if combined.len() > MAX_COMBINED_BYTES {
+        return Err(format!(
+            "Combined clips must be under {} KiB.",
+            MAX_COMBINED_BYTES / 1024
+        ));
+    }
+    if paste {
+        crate::popup::paste_into_front_app(&app, &combined)
+    } else {
+        crate::paste::copy_text(&combined)
+    }
+}
+
+#[tauri::command(async)]
+pub fn start_pocket_sequence(app: AppHandle, pocket: i64) -> Result<(), String> {
+    let (texts, _) = pocket_texts(&app, pocket)?;
+    crate::popup::hide_popup(app.clone());
+    crate::sequence::start(&app, texts)
+}
+
 /// Full text for the inspector; the list only carries a bounded preview.
 #[tauri::command(async)]
 pub fn get_clipboard_text(

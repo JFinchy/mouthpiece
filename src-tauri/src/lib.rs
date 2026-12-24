@@ -59,6 +59,7 @@ mod rename;
 mod repo_config;
 mod screen_ocr;
 mod secrets;
+mod sequence;
 mod shortcut;
 mod snippets;
 mod sounds;
@@ -539,6 +540,16 @@ pub fn run() {
             vault::unlock_vault,
             vault::lock_vault,
             pockets::save_clipboard_to_vault,
+            pockets::list_pockets,
+            pockets::create_pocket,
+            pockets::delete_pocket,
+            pockets::set_active_pocket,
+            pockets::set_pocket_delimiter,
+            pockets::set_pocket_item,
+            pockets::use_pocket_combined,
+            pockets::start_pocket_sequence,
+            sequence::get_sequence,
+            sequence::stop_sequence,
             pockets::get_pocket_shortcut,
             pockets::set_pocket_shortcut,
             compare::get_compare_settings,
@@ -714,6 +725,7 @@ pub fn run() {
             screen_ocr::init(app.handle(), &saved_config);
             app.manage(popup::PopupState::default());
             app.manage(vault::VaultState::default());
+            app.manage(sequence::SequenceState::default());
             popup::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));

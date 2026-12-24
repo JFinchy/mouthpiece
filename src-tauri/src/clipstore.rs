@@ -174,6 +174,18 @@ pub struct Clip {
     pub tags: Vec<String>,
 }
 
+/// A named Pocket and its clips in order.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Pocket {
+    pub id: i64,
+    pub name: String,
+    pub delimiter: String,
+    pub active: bool,
+    pub items: Vec<String>,
+}
+
+pub const MAX_POCKETS: usize = 12;
+
 pub struct Stats {
     pub entries: usize,
     pub pinned: usize,
@@ -435,15 +447,169 @@ impl Tx<'_> {
         if self.is_pinned(rowid)? {
             return Ok(());
         }
+        self.put_in_pocket(self.active_pocket()?, rowid)
+    }
+
+    fn put_in_pocket(&self, pocket: i64, rowid: i64) -> Result<(), String> {
         self.0
             .execute(
-                "INSERT INTO pocket_items(pocket_id, clip_rowid, position)
+                "INSERT OR IGNORE INTO pocket_items(pocket_id, clip_rowid, position)
                  SELECT ?1, ?2, coalesce(max(position), 0) + 1
                  FROM pocket_items WHERE pocket_id = ?1",
-                params![DEFAULT_POCKET, rowid],
+                params![pocket, rowid],
             )
             .map_err(db_error)?;
         Ok(())
+    }
+
+    /// Where Add to Pocket puts things.
+    pub fn active_pocket(&self) -> Result<i64, String> {
+        self.0
+            .query_row(
+                "SELECT coalesce((SELECT p.id FROM meta m JOIN pockets p ON p.id = m.value
+                   WHERE m.key = 'active_pocket'), ?1)",
+                [DEFAULT_POCKET],
+                |row| row.get(0),
+            )
+            .map_err(db_error)
+    }
+
+    pub fn set_active_pocket(&self, pocket: i64) -> Result<(), String> {
+        self.require_pocket(pocket)?;
+        self.0
+            .execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('active_pocket', ?1)",
+                [pocket],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    fn require_pocket(&self, pocket: i64) -> Result<(), String> {
+        let exists: bool = self
+            .0
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pockets WHERE id = ?1)",
+                [pocket],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        if exists {
+            Ok(())
+        } else {
+            Err("That Pocket no longer exists.".to_string())
+        }
+    }
+
+    pub fn pockets(&self) -> Result<Vec<Pocket>, String> {
+        let active = self.active_pocket()?;
+        let mut pockets = self
+            .0
+            .prepare("SELECT id, name, delimiter FROM pockets ORDER BY position, id")
+            .map_err(db_error)?
+            .query_map([], |row| {
+                let id = row.get(0)?;
+                Ok(Pocket {
+                    id,
+                    name: row.get(1)?,
+                    delimiter: row.get(2)?,
+                    active: id == active,
+                    items: Vec::new(),
+                })
+            })
+            .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+            .map_err(db_error)?;
+        let mut items = self
+            .0
+            .prepare(
+                "SELECT c.id FROM pocket_items p JOIN clips c ON c.rowid = p.clip_rowid
+                 WHERE p.pocket_id = ?1 ORDER BY p.position",
+            )
+            .map_err(db_error)?;
+        for pocket in &mut pockets {
+            pocket.items = items
+                .query_map([pocket.id], |row| row.get(0))
+                .and_then(Iterator::collect)
+                .map_err(db_error)?;
+        }
+        Ok(pockets)
+    }
+
+    /// Creates a Pocket and makes it the active one.
+    pub fn create_pocket(&self, name: &str) -> Result<i64, String> {
+        let count: i64 = self
+            .0
+            .query_row("SELECT count(*) FROM pockets", [], |row| row.get(0))
+            .map_err(db_error)?;
+        if count as usize >= MAX_POCKETS {
+            return Err(format!("{MAX_POCKETS} Pockets is the maximum."));
+        }
+        let id = self
+            .0
+            .query_row(
+                "INSERT OR IGNORE INTO pockets(name, position) VALUES(?1, ?2) RETURNING id",
+                params![name, count],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?
+            .ok_or("A Pocket with that name already exists.")?;
+        self.set_active_pocket(id)?;
+        Ok(id)
+    }
+
+    pub fn set_delimiter(&self, pocket: i64, delimiter: &str) -> Result<(), String> {
+        self.require_pocket(pocket)?;
+        self.0
+            .execute(
+                "UPDATE pockets SET delimiter = ?2 WHERE id = ?1",
+                params![pocket, delimiter],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// The first Pocket stays. Clips stay in history.
+    pub fn delete_pocket(&self, pocket: i64) -> Result<(), String> {
+        if pocket == DEFAULT_POCKET {
+            return Err("The first Pocket can't be deleted.".to_string());
+        }
+        self.0
+            .execute("DELETE FROM pockets WHERE id = ?1", [pocket])
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    pub fn set_pocket_item(&self, pocket: i64, id: &str, member: bool) -> Result<(), String> {
+        self.require_pocket(pocket)?;
+        let (rowid, stored): (i64, bool) = self
+            .0
+            .query_row(
+                "SELECT rowid, body IS NOT NULL FROM clips WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db_error)?
+            .ok_or("That clip no longer exists.")?;
+        if !member {
+            self.0
+                .execute(
+                    "DELETE FROM pocket_items WHERE pocket_id = ?1 AND clip_rowid = ?2",
+                    params![pocket, rowid],
+                )
+                .map_err(db_error)?;
+            return Ok(());
+        }
+        if !stored {
+            return Err("Sensitive and Vault clips can't go in a Pocket.".to_string());
+        }
+        if !self.is_pinned(rowid)? && self.stats()?.pinned >= MAX_PINNED {
+            return Err(format!(
+                "Pocket is full ({MAX_PINNED} pinned clips maximum)."
+            ));
+        }
+        self.put_in_pocket(pocket, rowid)
     }
 
     fn read(&self, tail: &str, args: Vec<String>) -> Result<Vec<Clip>, String> {
@@ -1034,6 +1200,31 @@ mod tests {
         .unwrap();
         let bytes = std::fs::read(temp.0.join("clips.db")).unwrap();
         assert!(!bytes.windows(12).any(|w| w == b"s3cret-value"));
+    }
+
+    #[test]
+    fn named_pockets_keep_their_own_order() {
+        let temp = Temp::new();
+        let mut db = temp.db();
+        db.transaction(|tx| {
+            let a = tx.save(clip("a", 1))?.id;
+            let b = tx.save(clip("b", 2))?.id;
+            let work = tx.create_pocket("Work")?;
+            assert!(tx.create_pocket("Work").is_err());
+            tx.set_pocket_item(work, &b, true)?;
+            tx.set_pocket_item(work, &a, true)?;
+            tx.set_delimiter(work, ", ")?;
+            let pockets = tx.pockets()?;
+            assert_eq!(pockets[1].items, [b.clone(), a.clone()]);
+            assert!(pockets[1].active && pockets[1].delimiter == ", ");
+            assert_eq!(pockets[0].delimiter, "\n\n");
+            assert!(tx.delete_pocket(1).is_err());
+            tx.delete_pocket(work)?;
+            assert_eq!(tx.active_pocket()?, 1);
+            assert!(tx.get(&a)?.is_some_and(|clip| !clip.pinned));
+            Ok(())
+        })
+        .unwrap();
     }
 
     #[test]
