@@ -44,7 +44,7 @@ fn present(app: &AppHandle) -> Result<(), String> {
                 .focused(false)
                 .build()
                 .map_err(|e| e.to_string())?;
-            crate::popup::make_panel(&window)?;
+            crate::popup::make_passive_panel(&window)?;
             window
         }
     };

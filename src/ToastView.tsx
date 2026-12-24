@@ -11,11 +11,13 @@ type Toast = { id: string; message: string; suggestions: string[] };
 export default function ToastView() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     invoke<ThemeId>("get_theme").then(applyTheme).catch(console.error);
     const load = () => {
       setAdded(null);
+      setFailed(null);
       invoke<Toast | null>("get_toast").then(setToast).catch(console.error);
     };
     load();
@@ -32,7 +34,7 @@ export default function ToastView() {
         setAdded(name);
         return invoke("hover_toast", { hovered: false });
       })
-      .catch((err) => setAdded(String(err)));
+      .catch((err) => setFailed(String(err)));
   }
 
   return (
@@ -42,9 +44,9 @@ export default function ToastView() {
       onMouseLeave={() => void invoke("hover_toast", { hovered: false })}
     >
       <span className="shrink-0 font-semibold" role="status">
-        {added ? `Tagged #${added}` : (toast?.message ?? "Added to Pocket")}
+        {failed ?? (added ? `Tagged #${added}` : (toast?.message ?? "Added to Pocket"))}
       </span>
-      {!added &&
+      {!added && !failed &&
         toast?.suggestions.map((name) => (
           <button key={name} className="btn btn-xs" onClick={() => tag(name)}>
             #{name}

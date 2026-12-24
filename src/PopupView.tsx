@@ -346,7 +346,7 @@ export default function PopupView() {
         event.preventDefault();
         // What the preview shows is what pastes. Shift also drops terminal
         // colour codes from text.
-        const plain = event.shiftKey && active?.kind !== "Image" && active?.kind !== "File";
+        const plain = event.shiftKey && !["Image", "File", "Vault"].includes(active?.kind ?? "");
         use(active, true, shown?.transform ?? (plain ? "strip_ansi" : null));
       } else if (event.key === " " && !query && target.tagName !== "BUTTON") {
         event.preventDefault();

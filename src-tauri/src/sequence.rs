@@ -103,6 +103,9 @@ fn watch(app: AppHandle, id: u64) {
     let mut active = Instant::now();
     while current() && active.elapsed() < IDLE {
         std::thread::sleep(TICK);
+        if crate::privacy::history_locked(&app) {
+            break;
+        }
         let now = paste_key_down();
         // Act on release, so a held key pastes one item.
         if down && !now {
@@ -157,7 +160,7 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_sequence(state: State<SequenceState>) -> Progress {
     Progress {
         remaining: state
@@ -169,7 +172,7 @@ pub fn get_sequence(state: State<SequenceState>) -> Progress {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn stop_sequence(app: AppHandle) {
     stop(&app);
 }

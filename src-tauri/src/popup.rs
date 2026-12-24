@@ -89,14 +89,40 @@ mod panel {
         }
     );
 
-    /// Turns the window Tauri made into a non-activating panel. Main thread.
-    pub fn convert(window: &tauri::WebviewWindow) -> Result<(), String> {
+    define_class!(
+        // SAFETY: as above.
+        #[unsafe(super(NSPanel))]
+        #[name = "MouthpieceToastPanel"]
+        struct ToastPanel;
+
+        impl ToastPanel {
+            // Clicking a tag must leave the keyboard where the user is typing.
+            #[unsafe(method(canBecomeKeyWindow))]
+            fn can_become_key(&self) -> bool {
+                false
+            }
+
+            #[unsafe(method(canBecomeMainWindow))]
+            fn can_become_main(&self) -> bool {
+                false
+            }
+        }
+    );
+
+    /// Turns the window Tauri made into a non-activating panel. Only one that
+    /// `takes_keyboard` can ever become key. Main thread.
+    pub fn convert(window: &tauri::WebviewWindow, takes_keyboard: bool) -> Result<(), String> {
         let pointer = window.ns_window().map_err(|e| e.to_string())?;
         // SAFETY: the pointer is this live window. NSPanel adds no storage
         // over NSWindow that the object would lack, and we're on the main
         // thread.
         unsafe {
-            AnyObject::set_class(&*(pointer as *const AnyObject), PopupPanel::class());
+            let class = if takes_keyboard {
+                PopupPanel::class()
+            } else {
+                ToastPanel::class()
+            };
+            AnyObject::set_class(&*(pointer as *const AnyObject), class);
             let ns_window: &NSWindow = &*(pointer as *const NSWindow);
             ns_window.setStyleMask(ns_window.styleMask() | NSWindowStyleMask::NonactivatingPanel);
             ns_window.setCollectionBehavior(
@@ -145,10 +171,10 @@ pub fn start_drag(app: &AppHandle, payload: String, is_files: bool) -> Result<()
     .map_err(|e| format!("Couldn't start the drag: {e}"))
 }
 
-/// Makes a window a panel that doesn't activate the app. Main thread only.
-pub fn make_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
+/// A panel that neither activates the app nor takes the keyboard. Main thread.
+pub fn make_passive_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    panel::convert(window)?;
+    panel::convert(window, false)?;
     Ok(())
 }
 
@@ -185,7 +211,7 @@ fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         .build()
         .map_err(|e| format!("Couldn't open the clipboard popup: {e}"))?;
     #[cfg(target_os = "macos")]
-    panel::convert(&window)?;
+    panel::convert(&window, true)?;
     let blurred = window.clone();
     window.on_window_event(move |event| {
         // Clicking anywhere else puts it away.

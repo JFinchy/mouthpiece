@@ -1211,6 +1211,9 @@ pub fn use_pocket_combined(app: AppHandle, pocket: i64, paste: bool) -> Result<(
 
 #[tauri::command(async)]
 pub fn start_pocket_sequence(app: AppHandle, pocket: i64) -> Result<(), String> {
+    if !crate::paste::accessibility_trusted() {
+        return Err("Allow Accessibility for Mouthpiece to paste one by one.".to_string());
+    }
     let (texts, _) = pocket_texts(&app, pocket)?;
     crate::popup::hide_popup(app.clone());
     crate::sequence::start(&app, texts)
@@ -1528,6 +1531,7 @@ pub fn clear_clipboard_entries(app: AppHandle) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
     let state = app.state::<PocketState>();
     state.epoch.fetch_add(1, Ordering::SeqCst);
+    crate::sequence::stop(&app);
     if mutate(&app, |tx| tx.clear()).is_ok() {
         return Ok(());
     }
