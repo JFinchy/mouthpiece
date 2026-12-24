@@ -882,6 +882,8 @@ fn apply_enabled(app: &AppHandle, enabled: bool) {
 pub fn init(app: &AppHandle, cfg: &crate::config::AppConfig) {
     make_private(app);
     retain_store(app);
+    // Pictures left by a quit between a delete and its cleanup.
+    sweep_images(app);
     apply_enabled(app, cfg.clipboard_history_enabled);
 }
 
@@ -939,6 +941,7 @@ pub fn set_clipboard_retention_days(app: AppHandle, days: u32) -> Result<(), Str
     }
     crate::config::update(&app, |cfg| cfg.clipboard_retention_days = days)?;
     if with_store(&app, |tx| tx.enforce_limits(days, now_ms()))? {
+        sweep_images(&app);
         announce(&app);
     }
     Ok(())
@@ -1197,19 +1200,8 @@ pub fn pocket_hotkey(app: &AppHandle, explicit: bool) {
 
 #[tauri::command(async)]
 pub fn copy_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
-    crate::privacy::require_history_unlocked(&app)?;
-    let clip = with_store(&app, |tx| tx.get(&id))?.ok_or("That clip no longer exists.")?;
-    if clip.sensitive {
-        return Err("Sensitive content was not stored and cannot be copied.".to_string());
-    }
-    let text = clip
-        .body
-        .as_deref()
-        .ok_or("That clip has no stored text.")?;
-    // Mouthpiece authored this copy: claim Mouthpiece as the declared source,
-    // never spoof the original clip's app as provenance for our own write.
-    crate::pasteboard::write_generated_text(text, Some(crate::pasteboard::GENERATED_SOURCE))
-        .map(|_| ())
+    // The same path as the popup, so pictures and files copy as themselves.
+    use_clipboard_entry(app, id, None, false)
 }
 
 #[tauri::command(async)]
