@@ -11,7 +11,7 @@ use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::Serialize;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Locked again after this long without use.
@@ -25,20 +25,30 @@ pub type Key = [u8; 32];
 
 #[derive(Default)]
 pub struct VaultState {
-    used: Mutex<Option<Instant>>,
+    /// Both clocks: `Instant` stands still while the Mac sleeps, and the
+    /// wall clock can be set back.
+    used: Mutex<Option<(Instant, SystemTime)>>,
     key: Mutex<Option<Key>>,
+    /// The last Keychain failure, so capture doesn't prompt on every copy.
+    failed: Mutex<Option<(Instant, String)>>,
 }
 
+const RETRY_KEY_AFTER: Duration = Duration::from_secs(60);
+
 impl VaultState {
-    fn is_open(&self, now: Instant) -> bool {
-        self.used
-            .lock()
-            .unwrap()
-            .is_some_and(|used| now.saturating_duration_since(used) < IDLE)
+    fn is_open(&self, now: Instant, wall: SystemTime) -> bool {
+        self.used.lock().unwrap().is_some_and(|(used, used_wall)| {
+            now.saturating_duration_since(used) < IDLE
+                && wall.duration_since(used_wall).is_ok_and(|idle| idle < IDLE)
+        })
+    }
+
+    fn open_now(&self) -> bool {
+        self.is_open(Instant::now(), SystemTime::now())
     }
 
     fn touch(&self) {
-        *self.used.lock().unwrap() = Some(Instant::now());
+        *self.used.lock().unwrap() = Some((Instant::now(), SystemTime::now()));
     }
 
     fn lock(&self) {
@@ -126,15 +136,33 @@ pub fn key(app: &AppHandle) -> Result<Key, String> {
     if let Some(key) = *cached {
         return Ok(key);
     }
-    let key = keychain_key()?;
-    *cached = Some(key);
-    Ok(key)
+    if let Some((at, err)) = state.failed.lock().unwrap().as_ref() {
+        if at.elapsed() < RETRY_KEY_AFTER {
+            return Err(err.clone());
+        }
+    }
+    match keychain_key() {
+        Ok(key) => {
+            *cached = Some(key);
+            *state.failed.lock().unwrap() = None;
+            Ok(key)
+        }
+        Err(err) => {
+            *state.failed.lock().unwrap() = Some((Instant::now(), err.clone()));
+            crate::screen_ocr::notice(
+                app,
+                "Clipboard capture is paused: the Vault key can't be read.".to_string(),
+                true,
+            );
+            Err(err)
+        }
+    }
 }
 
 /// Fails while locked; each successful use restarts the idle timer.
 pub fn require_open(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<VaultState>();
-    if !state.is_open(Instant::now()) {
+    if !state.open_now() {
         return Err("The Vault is locked.".to_string());
     }
     state.touch();
@@ -147,7 +175,7 @@ fn expire_later(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(IDLE + Duration::from_millis(100));
-        if !app.state::<VaultState>().is_open(Instant::now()) {
+        if !app.state::<VaultState>().open_now() {
             let _ = app.emit("vault-changed", VaultStatus { unlocked: false });
         }
     });
@@ -161,13 +189,15 @@ pub struct VaultStatus {
 #[tauri::command]
 pub fn get_vault_status(state: State<VaultState>) -> VaultStatus {
     VaultStatus {
-        unlocked: state.is_open(Instant::now()),
+        unlocked: state.open_now(),
     }
 }
 
 #[tauri::command(async)]
 pub fn unlock_vault(app: AppHandle) -> Result<VaultStatus, String> {
     crate::popup::authenticate(&app, "open your clipboard Vault")?;
+    // Asking again is the way to retry a Keychain that refused.
+    *app.state::<VaultState>().failed.lock().unwrap() = None;
     app.state::<VaultState>().touch();
     expire_later(&app);
     let status = VaultStatus { unlocked: true };
@@ -199,14 +229,18 @@ mod tests {
     }
 
     #[test]
-    fn the_vault_closes_after_two_idle_minutes() {
+    fn the_vault_closes_after_two_idle_minutes_of_either_clock() {
         let state = VaultState::default();
-        assert!(!state.is_open(Instant::now()));
+        assert!(!state.open_now());
         state.touch();
-        let now = Instant::now();
-        assert!(state.is_open(now + IDLE - Duration::from_secs(1)));
-        assert!(!state.is_open(now + IDLE + Duration::from_secs(1)));
+        let (now, wall) = (Instant::now(), SystemTime::now());
+        let (soon, late) = (IDLE - Duration::from_secs(1), IDLE + Duration::from_secs(1));
+        assert!(state.is_open(now + soon, wall + soon));
+        assert!(!state.is_open(now + late, wall + late));
+        // Asleep: only the wall clock moved. Clock set back: closed too.
+        assert!(!state.is_open(now, wall + late));
+        assert!(!state.is_open(now, wall - late));
         state.lock();
-        assert!(!state.is_open(Instant::now()));
+        assert!(!state.open_now());
     }
 }

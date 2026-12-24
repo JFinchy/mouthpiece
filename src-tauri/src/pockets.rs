@@ -375,6 +375,33 @@ fn mutate<T>(app: &AppHandle, work: impl FnOnce(&Tx) -> Result<T, String>) -> Re
     Ok(value)
 }
 
+/// Removes what is stopping the store from opening, without ever deleting a
+/// database: Vault clips live in it and exist nowhere else.
+fn clear_damaged_store(dir: &Path) -> Result<(), String> {
+    let remove = |path: PathBuf| match std::fs::remove_file(path) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("Couldn't clear clipboard history: {err}"))
+        }
+        _ => Ok(()),
+    };
+    // An unreadable old history file is the usual cause.
+    remove(legacy_path(dir))?;
+    remove_legacy_leftovers(dir);
+    match Db::open(&db_path(dir)) {
+        Ok(mut db) => db.transaction(|tx| tx.clear()),
+        // Only a file that isn't a usable database is moved; a full disk, a
+        // busy file or a newer version's history is left exactly as it is.
+        Err(err) if err.contains("not a database") || err.contains("malformed") => {
+            let aside = dir.join(format!("clips.db.damaged-{}", now_ms()));
+            std::fs::rename(db_path(dir), aside)
+                .map_err(|e| format!("Couldn't set the damaged history aside: {e}"))?;
+            remove(dir.join("clips.db-journal"))?;
+            Db::open(&db_path(dir)).map(|_| ())
+        }
+        Err(err) => Err(err),
+    }
+}
+
 /// Under the store lock, so a picture being saved isn't taken for an orphan.
 fn sweep_images(app: &AppHandle) {
     let result = with_store(app, |tx| {
@@ -641,7 +668,15 @@ fn ingest_snapshot(
     }
     // Critical invariant: a likely secret is dropped here, before the store,
     // DTO, event, AI, or logging layer can observe it.
-    let stored_text = stored_text_for(&text).filter(|text| !in_vault(app, text));
+    let mut stored_text = stored_text_for(&text);
+    if let Some(candidate) = stored_text {
+        match in_vault(app, candidate) {
+            Ok(false) => {}
+            Ok(true) => stored_text = None,
+            Err(err) if !automatic => return Err(err),
+            Err(_) => return Ok(aborted_outcome(false)),
+        }
+    }
     let sensitive = stored_text.is_none();
     if sensitive && pin {
         // The hotkey/button must never silently create a permanent secret.
@@ -711,7 +746,12 @@ pub fn save_recognized_text(app: &AppHandle, text: &str, epoch: u64) -> Result<b
     if stale() || text.is_empty() || text.len() > MAX_TEXT_BYTES {
         return Ok(false);
     }
-    let stored = stored_text_for(text).filter(|text| !in_vault(app, text));
+    let mut stored = stored_text_for(text);
+    if let Some(candidate) = stored {
+        if in_vault(app, candidate)? {
+            stored = None;
+        }
+    }
     let (kind, mut tags) = match stored {
         Some(text) => (Kind::Ocr, classify(text).1),
         None => (Kind::Text, Vec::new()),
@@ -1052,22 +1092,16 @@ pub fn save_clipboard_to_vault(app: AppHandle, label: String) -> Result<(), Stri
 }
 
 /// Whether this exact value is in the Vault, so it isn't stored again in the
-/// clear. If the key can't be read, it's treated as if it were.
-fn in_vault(app: &AppHandle, text: &str) -> bool {
-    match with_store(app, |tx| tx.has_vault()) {
-        Ok(false) => false,
-        Ok(true) => match crate::vault::key(app) {
-            Ok(key) => with_store(app, |tx| {
-                tx.is_vaulted(&crate::vault::fingerprint(&key, text))
-            })
-            .unwrap_or(true),
-            Err(err) => {
-                crate::applog!("vault: {err}");
-                true
-            }
-        },
-        Err(_) => false,
+/// clear. An error means it can't be told, and nothing should be kept: not
+/// even a marker, which would push real history out.
+fn in_vault(app: &AppHandle, text: &str) -> Result<bool, String> {
+    if !with_store(app, |tx| tx.has_vault())? {
+        return Ok(false);
     }
+    let key = crate::vault::key(app)?;
+    with_store(app, |tx| {
+        tx.is_vaulted(&crate::vault::fingerprint(&key, text))
+    })
 }
 
 /// A Vault clip's text. Needs the Vault unlocked.
@@ -1497,24 +1531,10 @@ pub fn clear_clipboard_entries(app: AppHandle) -> Result<(), String> {
     if mutate(&app, |tx| tx.clear()).is_ok() {
         return Ok(());
     }
-    // Clear all is also how a damaged store is recovered: remove the files.
+    // Clear all is also how a damaged store is recovered.
     {
         let _guard = STORE_LOCK.lock().unwrap();
-        let dir = store_dir(&app)?;
-        remove_legacy_leftovers(&dir);
-        crate::media::sweep(&dir, &Default::default());
-        for path in [
-            legacy_path(&dir),
-            db_path(&dir),
-            dir.join("clips.db-journal"),
-        ] {
-            match std::fs::remove_file(path) {
-                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(format!("Couldn't clear clipboard history: {err}"))
-                }
-                _ => {}
-            }
-        }
+        clear_damaged_store(&store_dir(&app)?)?;
     }
     mutate(&app, |tx| tx.clear())
 }
@@ -1640,6 +1660,35 @@ mod tests {
             suggest_tags("SELECT 1", &has, popular),
             ["sql", "work", "email", "error"]
         );
+    }
+
+    #[test]
+    fn clearing_a_damaged_store_never_deletes_the_vault() {
+        let dir = std::env::temp_dir().join(format!("mouthpiece-clear-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut db = open_at(&dir).unwrap();
+        db.transaction(|tx| tx.add_vault_clip("v", "x", "key", (&[0; 12], b"sealed", "f"), 1))
+            .unwrap();
+        drop(db);
+        std::fs::write(legacy_path(&dir), "{ damaged").unwrap();
+        assert!(open_at(&dir).is_err());
+        clear_damaged_store(&dir).unwrap();
+        let mut db = open_at(&dir).unwrap();
+        assert_eq!(
+            db.transaction(|tx| tx.vault_blob("v")).unwrap().1,
+            b"sealed"
+        );
+        drop(db);
+
+        std::fs::write(db_path(&dir), "this is not a database".repeat(100)).unwrap();
+        clear_damaged_store(&dir).unwrap();
+        assert!(open_at(&dir).is_ok());
+        let aside = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains(".damaged-"));
+        assert!(aside);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

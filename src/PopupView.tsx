@@ -88,6 +88,7 @@ export default function PopupView() {
   const [pockets, setPockets] = useState<Pocket[]>([]);
   const [newPocket, setNewPocket] = useState("");
   const [vaultOpen, setVaultOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [remaining, setRemaining] = useState(0);
   const anchor = useRef(0);
   const request = useRef(0);
@@ -166,6 +167,9 @@ export default function PopupView() {
       setTransformed(null);
       setActiveId(null);
       setMessage(null);
+      setConfirmDelete(null);
+      // The idle timer may have run out while the Mac slept.
+      invoke<{ unlocked: boolean }>("get_vault_status").then((s) => setVaultOpen(s.unlocked)).catch(console.error);
       search.current?.focus();
       if (!locked) load();
     });
@@ -584,7 +588,17 @@ export default function PopupView() {
                     ) : (
                       <button className="btn btn-primary btn-xs" onClick={unlockVault}>Unlock Vault</button>
                     )}
-                    <button className="btn btn-ghost btn-xs ml-auto" onClick={() => pocketAction("delete_clipboard_entry", { id: active.id })}>Delete</button>
+                    <button
+                      className="btn btn-ghost btn-xs ml-auto"
+                      onClick={() => {
+                        // There is no other copy, so ask twice.
+                        if (confirmDelete !== active.id) return setConfirmDelete(active.id);
+                        setConfirmDelete(null);
+                        pocketAction("delete_clipboard_entry", { id: active.id });
+                      }}
+                    >
+                      {confirmDelete === active.id ? "Delete for good" : "Delete"}
+                    </button>
                   </div>
                 </>
               ) : active.sensitive ? (

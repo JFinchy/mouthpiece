@@ -433,6 +433,15 @@ impl Tx<'_> {
         if self.is_pinned(rowid)? {
             return Ok(());
         }
+        let vault: bool = self
+            .0
+            .query_row("SELECT vault FROM clips WHERE rowid = ?1", [rowid], |row| {
+                row.get(0)
+            })
+            .map_err(db_error)?;
+        if vault {
+            return Err("Vault clips can't go in a Pocket.".to_string());
+        }
         // Checked here, not in retention, so an over-full Pocket (after a
         // downgrade) never blocks ordinary captures.
         if self.stats()?.pinned >= MAX_PINNED {
@@ -818,7 +827,9 @@ impl Tx<'_> {
             .map_err(db_error)?;
         self.0
             .execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES('vault:' || ?1, ?2)",
+                // One entry per clip: the same value can be saved twice.
+                "INSERT OR REPLACE INTO meta(key, value)
+                 VALUES('vault:' || ?1 || ':' || ?2, ?2)",
                 params![fingerprint, rowid],
             )
             .map_err(db_error)?;
@@ -903,7 +914,7 @@ impl Tx<'_> {
         self.0
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM meta m JOIN vault v ON v.clip_rowid = m.value
-                   WHERE m.key = 'vault:' || ?1)",
+                   WHERE m.key GLOB 'vault:' || ?1 || ':*')",
                 [fingerprint],
                 |row| row.get(0),
             )
@@ -1209,6 +1220,11 @@ mod tests {
             assert!(tx.search("s3cret")?.is_empty());
             assert_eq!(tx.vault_blob(&id)?.1, b"sealed");
             assert!(tx.is_vaulted("f1")? && !tx.is_vaulted("nope")?);
+            // The same value twice: deleting one still leaves it protected.
+            tx.add_vault_clip("v3", "other", "key", (&[2; 12], b"y", "f2"), 3)?;
+            tx.delete("v3")?;
+            assert!(tx.is_vaulted("f2")?);
+            assert!(tx.set_pinned("v2", true).is_err());
             tx.delete(&id)?;
             assert!(!tx.is_vaulted("f1")?);
             Ok(())
