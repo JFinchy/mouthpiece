@@ -284,7 +284,7 @@ function initialState(scenario: Scenario) {
 export function installMockBackend() {
   const scenario = window.__DW_SCENARIO__ ?? {};
   const label = new URLSearchParams(window.location.search).get("window") ?? "widget";
-  mockWindows(label, ...["widget", "settings", "popup"].filter((l) => l !== label));
+  mockWindows(label, ...["widget", "settings", "popup", "toast"].filter((l) => l !== label));
 
   const state = initialState(scenario);
   const calls: Call[] = [];
@@ -1111,6 +1111,10 @@ export function installMockBackend() {
       void emit("sequence-changed", { remaining: 0 });
       return null;
     },
+    drag_clipboard_entry: () => null,
+    get_toast: () => ({ id: "clip-code", message: "Added to Pocket", suggestions: ["dev", "sql"] }),
+    hover_toast: () => null,
+    hide_toast: () => null,
     show_popup: () => null,
     hide_popup: () => null,
     get_popup_settings: () => ({ ...state.popup, shortcut: { ...state.popup.shortcut } }),

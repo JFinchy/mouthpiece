@@ -762,6 +762,22 @@ impl Tx<'_> {
         self.drop_unused_tags()
     }
 
+    /// The tags in use, most used first.
+    pub fn popular_tags(&self) -> Result<Vec<String>, String> {
+        let mut statement = self
+            .0
+            .prepare(
+                "SELECT t.name FROM tags t JOIN clip_tags ct ON ct.tag_id = t.id
+                 GROUP BY t.id ORDER BY count(*) DESC, t.name",
+            )
+            .map_err(db_error)?;
+        let names = statement
+            .query_map([], |row| row.get(0))
+            .and_then(Iterator::collect)
+            .map_err(db_error)?;
+        Ok(names)
+    }
+
     pub fn tag_names(&self) -> Result<Vec<String>, String> {
         let mut statement = self
             .0

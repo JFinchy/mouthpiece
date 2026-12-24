@@ -70,6 +70,7 @@ mod stt;
 mod syntax;
 mod system_audio;
 mod theme;
+mod toast;
 mod transforms;
 mod undo;
 mod vault;
@@ -550,6 +551,10 @@ pub fn run() {
             pockets::start_pocket_sequence,
             sequence::get_sequence,
             sequence::stop_sequence,
+            pockets::drag_clipboard_entry,
+            toast::get_toast,
+            toast::hover_toast,
+            toast::hide_toast,
             pockets::get_pocket_shortcut,
             pockets::set_pocket_shortcut,
             compare::get_compare_settings,
@@ -726,6 +731,7 @@ pub fn run() {
             app.manage(popup::PopupState::default());
             app.manage(vault::VaultState::default());
             app.manage(sequence::SequenceState::default());
+            app.manage(toast::ToastState::default());
             popup::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));

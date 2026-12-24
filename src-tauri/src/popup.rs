@@ -118,6 +118,54 @@ mod panel {
     }
 }
 
+/// Hands the mouse-down on to a native drag session.
+pub fn start_drag(app: &AppHandle, payload: String, is_files: bool) -> Result<(), String> {
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        #[cfg(target_os = "macos")]
+        if let Some(pointer) = handle
+            .get_webview_window(LABEL)
+            .and_then(|window| window.ns_window().ok())
+        {
+            extern "C" {
+                fn mp_window_start_drag(
+                    window: *mut std::ffi::c_void,
+                    bytes: *const u8,
+                    count: usize,
+                    is_files: bool,
+                );
+            }
+            // SAFETY: a live window on the main thread; the slice outlives
+            // the call, which copies it.
+            unsafe { mp_window_start_drag(pointer, payload.as_ptr(), payload.len(), is_files) };
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (handle, payload, is_files);
+    })
+    .map_err(|e| format!("Couldn't start the drag: {e}"))
+}
+
+/// Makes a window a panel that doesn't activate the app. Main thread only.
+pub fn make_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    panel::convert(window)?;
+    Ok(())
+}
+
+/// Shows a panel and leaves the keyboard where it is. Main thread only.
+pub fn order_front_without_focus(window: &tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let pointer = window.ns_window().map_err(|e| e.to_string())?;
+        // SAFETY: this live window, on the main thread.
+        let ns_window: &objc2_app_kit::NSWindow = unsafe { &*(pointer as *const _) };
+        ns_window.orderFrontRegardless();
+    }
+    #[cfg(not(target_os = "macos"))]
+    window.show().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Main thread only.
 fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     if let Some(window) = app.get_webview_window(LABEL) {

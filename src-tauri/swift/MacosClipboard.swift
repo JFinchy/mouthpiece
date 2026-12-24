@@ -7,6 +7,7 @@
 import AppKit
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 private let concealedMarkers: Set<String> = [
     "org.nspasteboard.ConcealedType",
@@ -360,6 +361,57 @@ public func mpImagePreview(
         outSize[0] = UInt64(width)
         outSize[1] = UInt64(height)
         return returnBytes(png, out, outCount)
+    }
+}
+
+private final class DragSource: NSObject, NSDraggingSource {
+    func draggingSession(
+        _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        .copy
+    }
+}
+// Stateless, and only used on the main thread.
+nonisolated(unsafe) private let dragSource = DragSource()
+
+/// Starts dragging text, or newline-separated file paths, out of a window
+/// while the mouse button is still down. Main thread only.
+@_cdecl("mp_window_start_drag")
+public func mpWindowStartDrag(
+    _ window: UnsafeMutableRawPointer,
+    _ bytes: UnsafePointer<UInt8>?,
+    _ count: Int,
+    _ isFiles: Bool
+) {
+    let payload = string(bytes, count)
+    let address = UInt(bitPattern: window)
+    MainActor.assumeIsolated {
+        guard !payload.isEmpty, NSEvent.pressedMouseButtons & 1 != 0,
+              let pointer = UnsafeMutableRawPointer(bitPattern: address)
+        else { return }
+        let window = Unmanaged<NSWindow>.fromOpaque(pointer).takeUnretainedValue()
+        let location = window.mouseLocationOutsideOfEventStream
+        guard let view = window.contentView,
+              let event = NSEvent.mouseEvent(
+                  with: .leftMouseDragged, location: location, modifierFlags: [],
+                  timestamp: ProcessInfo.processInfo.systemUptime,
+                  windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                  clickCount: 1, pressure: 1)
+        else { return }
+        let origin = view.convert(location, from: nil)
+        let frame = NSRect(x: origin.x - 16, y: origin.y - 16, width: 32, height: 32)
+        let writers: [(NSPasteboardWriting, NSImage)] = isFiles
+            ? payload.split(separator: "\n").map { path in
+                let path = String(path)
+                return (NSURL(fileURLWithPath: path), NSWorkspace.shared.icon(forFile: path))
+            }
+            : [(payload as NSString, NSWorkspace.shared.icon(for: .plainText))]
+        let items = writers.map { writer, icon in
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            item.setDraggingFrame(frame, contents: icon)
+            return item
+        }
+        view.beginDraggingSession(with: items, event: event, source: dragSource)
     }
 }
 

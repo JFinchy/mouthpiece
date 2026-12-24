@@ -6,6 +6,7 @@ place with a one-line note.
 
 ## Critical
 
+- [ ] Vault (Touch ID, Keychain), named Pockets, sequential paste, tag toast, drag and drop - see `clipboard-vault-pockets.md`
 - [ ] Floating clipboard popup (option-V): focus, paste into the app in front, full screen, image and file clips - see `clipboard-popup.md`
 - [ ] Region OCR (shift-cmd-O), Auto-OCR, large-image shrinking, Universal Clipboard skip - see `clipboard-ocr-region.md`
 - [ ] Clipboard SQLite store: import of existing history, secrets scrubbed, dedup, Clear all - see `clipboard-sqlite-store.md`

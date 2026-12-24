@@ -5,6 +5,14 @@ const rows = (page: Page) => page.getByRole("list", { name: "Clips" }).getByRole
 // The mock's newest clip is a secret marker, which offers no actions.
 const code = (page: Page) => rows(page).filter({ hasText: "const answer" });
 
+test("the Pocket toast tags the clip with one click", async ({ page }) => {
+  await open(page, "toast");
+  await expect(page.getByRole("status")).toHaveText("Added to Pocket");
+  await page.getByRole("button", { name: "#sql" }).click();
+  await expect(page.getByRole("status")).toHaveText("Tagged #sql");
+  expect(await calls(page, "tag_clipboard_entries")).toEqual([{ ids: ["clip-code"], tag: "sql", add: true }]);
+});
+
 test.describe("clipboard popup", () => {
   test("arrows move, Enter pastes the clip by id, ⌘2 pastes the second", async ({ page }) => {
     await open(page, "popup");

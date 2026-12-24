@@ -8,12 +8,20 @@ import WidgetView from "./WidgetView";
 // widget window's bundle small.
 const SettingsView = lazy(() => import("./SettingsView"));
 const PopupView = lazy(() => import("./PopupView"));
+const ToastView = lazy(() => import("./ToastView"));
 
 function App() {
   const label = getCurrentWindow().label;
   useEffect(() => {
     invoke("ui_ready").catch((err) => console.error("ui_ready failed:", err));
   }, []);
+  if (label === "toast") {
+    return (
+      <Suspense fallback={null}>
+        <ToastView />
+      </Suspense>
+    );
+  }
   if (label === "popup") {
     return (
       <Suspense fallback={null}>

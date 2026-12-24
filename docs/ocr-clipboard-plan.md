@@ -267,5 +267,17 @@ no automatic OCR" above.
 - The window asks to be excluded from capture, but macOS 15 and later ignore
   that for ScreenCaptureKit, so the UI says it can appear in screen shares.
 
-Not built yet: drag and drop out of the popup, the tag-suggestion toast after
-Add to Pocket, and Voice Tag (Phase 5).
+Not built yet: Voice Tag (Phase 5).
+
+## Phase 4: Pockets, Vault, Settings
+
+- Vault (`vault.rs`): AES-256-GCM through `ring`, key in the login Keychain,
+  bound to the clip id. Touch ID is enforced by the app; a biometric Keychain
+  item would need entitlements. Locks after 2 idle minutes. Vault clips have
+  no stored text, survive retention and Clear all, and can't be combined.
+  A keyed fingerprint stops a vaulted value being captured again in the clear.
+- Named Pockets; Paste Combined with a separator; Paste Sequential
+  (`sequence.rs`) watches for Cmd+V rather than taking it over, so a paste
+  chosen from a menu doesn't advance it.
+- Settings keeps configuration only; history is browsed in the popup.
+- Tag toast (`toast.rs`) and drag-out (`mp_window_start_drag`).

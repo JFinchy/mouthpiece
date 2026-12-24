@@ -1182,6 +1182,26 @@ pub fn start_pocket_sequence(app: AppHandle, pocket: i64) -> Result<(), String> 
     crate::sequence::start(&app, texts)
 }
 
+/// Starts a drag of a clip out of the popup: a picture or files as
+/// themselves, anything else as text. Called while the mouse is down.
+#[tauri::command(async)]
+pub fn drag_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    let clip = with_store(&app, |tx| tx.get(&id))?.ok_or("That clip no longer exists.")?;
+    if clip.sensitive || clip.vault {
+        return Err("This clip can't be dragged.".to_string());
+    }
+    let (payload, is_files) = match clip.kind.as_str() {
+        "image" => {
+            let path = crate::media::original(&store_dir(&app)?, &clip.id);
+            (path.to_string_lossy().into_owned(), true)
+        }
+        "file" => (clip.body.unwrap_or_default(), true),
+        _ => (clip.body.unwrap_or_default(), false),
+    };
+    crate::popup::start_drag(&app, payload, is_files)
+}
+
 /// Full text for the inspector; the list only carries a bounded preview.
 #[tauri::command(async)]
 pub fn get_clipboard_text(
@@ -1342,6 +1362,64 @@ pub fn add_pocket_from_clipboard(app: AppHandle) -> Result<PocketAction, String>
 /// Global shortcut (`explicit = false`, gated on capture being enabled) and
 /// tray (`explicit = true`) entry points: queue only. JSON, AppKit snapshots
 /// and storage never run in the global-shortcut callback itself.
+/// The starter vocabulary, offered until the user's own tags take over.
+const STARTER_TAGS: [&str; 8] = [
+    "dev", "email", "error", "sql", "prompt", "docs", "meeting", "config",
+];
+
+/// Up to four tags the clip doesn't have: what its text suggests, then the
+/// user's most used, then the starter list.
+fn suggest_tags(text: &str, has: &[String], popular: Vec<String>) -> Vec<String> {
+    let mut hints: Vec<String> = Vec::new();
+    let lower = text.trim_start().to_ascii_lowercase();
+    if [
+        "select ",
+        "insert ",
+        "update ",
+        "create table",
+        "delete from",
+    ]
+    .iter()
+    .any(|start| lower.starts_with(start))
+    {
+        hints.push("sql".to_string());
+    }
+    let mut suggestions = Vec::new();
+    for tag in hints
+        .into_iter()
+        .chain(popular)
+        .chain(STARTER_TAGS.map(String::from))
+    {
+        let vault = crate::vault::LABELS.contains(&tag.as_str());
+        if !vault && tag != "ocr" && !has.contains(&tag) && !suggestions.contains(&tag) {
+            suggestions.push(tag);
+        }
+        if suggestions.len() == 4 {
+            break;
+        }
+    }
+    suggestions
+}
+
+fn pocket_toast(app: &AppHandle, id: &str, message: &str) -> Result<(), String> {
+    let (clip, popular) = with_store(app, |tx| Ok((tx.get(id)?, tx.popular_tags()?)))?;
+    let clip = clip.ok_or("That clip no longer exists.")?;
+    let suggestions = suggest_tags(
+        clip.body.as_deref().unwrap_or_default(),
+        &clip.tags,
+        popular,
+    );
+    crate::toast::show(
+        app,
+        crate::toast::Toast {
+            id: id.to_string(),
+            message: message.to_string(),
+            suggestions,
+        },
+    );
+    Ok(())
+}
+
 pub fn pocket_hotkey(app: &AppHandle, explicit: bool) {
     {
         let state = app.state::<PocketState>();
@@ -1365,7 +1443,14 @@ pub fn pocket_hotkey(app: &AppHandle, explicit: bool) {
                         } else {
                             "Added to Pocket"
                         };
-                        (message.to_string(), false)
+                        let id = action.id.unwrap_or_default();
+                        match pocket_toast(&app, &id, message) {
+                            Ok(()) => continue,
+                            Err(err) => {
+                                crate::applog!("toast: {err}");
+                                (message.to_string(), false)
+                            }
+                        }
                     }
                     Ok(_) => (
                         "Not added — clipboard history changed. Try again.".to_string(),
@@ -1545,6 +1630,16 @@ mod tests {
         for bad in ["", "#", "a!", &"x".repeat(33)] {
             assert!(tag_name(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn tag_suggestions_are_short_new_and_never_vault_names() {
+        let has = vec!["dev".to_string()];
+        let popular = ["password", "work", "dev"].map(String::from).to_vec();
+        assert_eq!(
+            suggest_tags("SELECT 1", &has, popular),
+            ["sql", "work", "email", "error"]
+        );
     }
 
     #[test]

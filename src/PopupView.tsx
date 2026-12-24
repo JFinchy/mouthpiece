@@ -419,6 +419,12 @@ export default function PopupView() {
                   aria-current={clip.id === active?.id}
                   data-density={slim ? "slim" : "comfortable"}
                   className={`flex cursor-default items-start gap-2 rounded-md px-2 ${slim ? "h-8 items-center" : "mb-1 py-2"} ${clip.id === active?.id ? "bg-primary/15" : "hover:bg-base-300"}`}
+                  draggable={!clip.sensitive && !clip.vault}
+                  onDragStart={(event) => {
+                    // The web view's own drag can't carry files; hand over to AppKit.
+                    event.preventDefault();
+                    run(() => invoke("drag_clipboard_entry", { id: clip.id }));
+                  }}
                   onClick={(event) => clickRow(event, clip, index)}
                   onDoubleClick={() => use(clip, true)}
                   onMouseMove={() => slim && clip.id !== active?.id && setActiveId(clip.id)}
