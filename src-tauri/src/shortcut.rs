@@ -95,6 +95,7 @@ pub enum Owner {
     PushToTalk,
     AgentReply,
     Pocket,
+    RegionOcr,
 }
 
 /// One collision check for every persistent shortcut owner, plus the Escape
@@ -137,21 +138,41 @@ pub fn validate_shortcut_available(
             }
         }
     }
+    if owner != Owner::RegionOcr {
+        if let Some(ocr) = app.try_state::<crate::screen_ocr::ScreenOcrState>() {
+            if ocr.is_shortcut(&candidate) {
+                return Err("That clashes with the Region OCR shortcut.".to_string());
+            }
+        }
+    }
     Ok(())
 }
 
 pub fn register_pocket(app: &AppHandle, cfg: &ShortcutConfig) -> Result<(), String> {
-    validate_shortcut_available(app, cfg, Owner::Pocket)?;
+    register_owned(app, cfg, Owner::Pocket, "Add to Pocket")
+}
+
+pub fn register_region_ocr(app: &AppHandle, cfg: &ShortcutConfig) -> Result<(), String> {
+    register_owned(app, cfg, Owner::RegionOcr, "Region OCR")
+}
+
+fn register_owned(
+    app: &AppHandle,
+    cfg: &ShortcutConfig,
+    owner: Owner,
+    label: &str,
+) -> Result<(), String> {
+    validate_shortcut_available(app, cfg, owner)?;
     let shortcut = to_shortcut(cfg)?;
     if app.global_shortcut().is_registered(shortcut) {
         return Ok(());
     }
     app.global_shortcut()
         .register(shortcut)
-        .map_err(|e| format!("Add to Pocket shortcut isn't available: {e}"))
+        .map_err(|e| format!("{label} shortcut isn't available: {e}"))
 }
 
-pub fn unregister_pocket(app: &AppHandle, cfg: &ShortcutConfig) {
+pub fn unregister(app: &AppHandle, cfg: &ShortcutConfig) {
     if let Ok(shortcut) = to_shortcut(cfg) {
         if app.global_shortcut().is_registered(shortcut) {
             let _ = app.global_shortcut().unregister(shortcut);
@@ -160,24 +181,19 @@ pub fn unregister_pocket(app: &AppHandle, cfg: &ShortcutConfig) {
 }
 
 /// Registers the new chord before dropping the old one. Failure leaves the
-/// previous Pocket shortcut fully operational and nothing is persisted.
-pub fn replace_pocket_registration(
+/// previous shortcut fully operational and nothing is persisted.
+pub fn replace_registration(
     app: &AppHandle,
     old: &ShortcutConfig,
     new: &ShortcutConfig,
+    owner: Owner,
+    label: &str,
 ) -> Result<(), String> {
-    let old_shortcut = to_shortcut(old)?;
-    let new_shortcut = to_shortcut(new)?;
-    if old_shortcut == new_shortcut {
+    if to_shortcut(old)? == to_shortcut(new)? {
         return Ok(());
     }
-    validate_shortcut_available(app, new, Owner::Pocket)?;
-    app.global_shortcut()
-        .register(new_shortcut)
-        .map_err(|e| format!("Add to Pocket shortcut isn't available: {e}"))?;
-    if app.global_shortcut().is_registered(old_shortcut) {
-        let _ = app.global_shortcut().unregister(old_shortcut);
-    }
+    register_owned(app, new, owner, label)?;
+    unregister(app, old);
     Ok(())
 }
 

@@ -398,6 +398,18 @@ pub fn write_generated_text(text: &str, source: Option<&str>) -> Result<i64, Str
     )
 }
 
+/// For text that looks like a password or token: other clipboard tools are
+/// asked not to keep it.
+pub fn write_concealed_text(text: &str) -> Result<i64, String> {
+    write_text_with_options(
+        None,
+        text.to_string(),
+        true,
+        true,
+        Some(GENERATED_SOURCE.to_string()),
+    )
+}
+
 pub fn read_image_bytes() -> Result<Vec<u8>, String> {
     read_image_for(None)
 }
@@ -428,7 +440,8 @@ fn read_image_for(board: Option<String>) -> Result<Vec<u8>, String> {
                         .to_string(),
                 ),
                 5 => Err(
-                    "That image is too large to read (24 megapixels / 40 MiB maximum).".to_string(),
+                    "That image is too large to read (200 megapixels / 100 MiB maximum)."
+                        .to_string(),
                 ),
                 _ => Err("Couldn't decode the clipboard image.".to_string()),
             }

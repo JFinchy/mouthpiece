@@ -335,7 +335,7 @@ fn retain_store(app: &AppHandle) {
     }
 }
 
-fn likely_secret(text: &str) -> bool {
+pub fn likely_secret(text: &str) -> bool {
     static RULES: OnceLock<Vec<regex::Regex>> = OnceLock::new();
     let rules = RULES.get_or_init(|| {
         [
@@ -497,6 +497,13 @@ fn ingest_snapshot(
     pin: bool,
     epoch: u64,
 ) -> Result<CaptureOutcome, String> {
+    // Copied on another of the user's devices: not kept unless they ask.
+    if automatic && snapshot.remote {
+        return Ok(aborted_outcome(false));
+    }
+    if automatic && snapshot.status == crate::pasteboard::SnapshotStatus::NoText {
+        crate::screen_ocr::clipboard_image_changed(app, snapshot.start_change_count, epoch);
+    }
     let Some(text) = snapshot.coherent_text().map(str::to_string) else {
         return Err(match snapshot.status {
             crate::pasteboard::SnapshotStatus::Excluded => {
@@ -564,6 +571,47 @@ fn ingest_snapshot(
             sensitive,
             aborted: false,
         },
+    })
+}
+
+/// Changes whenever history is cleared or switched off.
+pub fn epoch(app: &AppHandle) -> u64 {
+    app.state::<PocketState>().current_epoch()
+}
+
+/// Adds text read from an image to history, tagged `ocr`. Returns whether it
+/// was kept: not when history is off or was cleared since `epoch`, when the
+/// text is too large, or (beyond a marker) when it looks like a secret.
+pub fn save_recognized_text(app: &AppHandle, text: &str, epoch: u64) -> Result<bool, String> {
+    let state = app.state::<PocketState>();
+    let stale = || state.current_epoch() != epoch || !state.enabled.load(Ordering::SeqCst);
+    if stale() || text.is_empty() || text.len() > MAX_TEXT_BYTES {
+        return Ok(false);
+    }
+    let stored = stored_text_for(text);
+    let (kind, mut tags) = match stored {
+        Some(text) => (Kind::Ocr, classify(text).1),
+        None => (Kind::Text, Vec::new()),
+    };
+    if stored.is_some() {
+        tags.push("ocr");
+    }
+    let days = crate::config::load(app).clipboard_retention_days;
+    mutate(app, |tx| {
+        if stale() {
+            return Ok(false);
+        }
+        let now = now_ms();
+        tx.save(NewClip {
+            text: stored,
+            kind,
+            tags: &tags,
+            source: None,
+            now_ms: now,
+            pin: false,
+        })?;
+        tx.enforce_limits(days, now)?;
+        Ok(stored.is_some())
     })
 }
 
@@ -700,7 +748,7 @@ fn apply_enabled(app: &AppHandle, enabled: bool) {
         let worker_app = app.clone();
         std::thread::spawn(move || monitor_loop(worker_app, worker_generation));
     } else {
-        crate::shortcut::unregister_pocket(app, &state.shortcut.lock().unwrap());
+        crate::shortcut::unregister(app, &state.shortcut.lock().unwrap());
         *state.shortcut_error.lock().unwrap() = None;
     }
 }
@@ -990,7 +1038,13 @@ pub fn set_pocket_shortcut(
     let enabled = state.is_enabled();
     crate::config::update(&app, |cfg| cfg.pocket_shortcut = Some(new_cfg.clone()))?;
     if enabled {
-        if let Err(err) = crate::shortcut::replace_pocket_registration(&app, &old, &new_cfg) {
+        if let Err(err) = crate::shortcut::replace_registration(
+            &app,
+            &old,
+            &new_cfg,
+            crate::shortcut::Owner::Pocket,
+            "Add to Pocket",
+        ) {
             let _ = crate::config::update(&app, |cfg| cfg.pocket_shortcut = Some(old));
             return Err(err);
         }

@@ -55,6 +55,7 @@ mod readiness;
 mod recording;
 mod rename;
 mod repo_config;
+mod screen_ocr;
 mod shortcut;
 mod snippets;
 mod sounds;
@@ -416,6 +417,14 @@ pub fn run() {
                         pockets::pocket_hotkey(app, false);
                         return;
                     }
+                    if event.state == PressState::Pressed
+                        && app
+                            .try_state::<screen_ocr::ScreenOcrState>()
+                            .is_some_and(|ocr| ocr.is_shortcut(triggered))
+                    {
+                        screen_ocr::capture_region(app);
+                        return;
+                    }
                     let state = app.state::<PushToTalkState>();
                     let cfg = state.current.lock().unwrap().clone();
                     if let Ok(expected) = shortcut::to_shortcut(&cfg) {
@@ -482,6 +491,12 @@ pub fn run() {
             ocr::read_clipboard_image,
             ocr::copy_ocr_text,
             ocr::cancel_ocr,
+            screen_ocr::get_ocr_settings,
+            screen_ocr::set_ocr_max_edge,
+            screen_ocr::set_auto_ocr,
+            screen_ocr::set_region_ocr_enabled,
+            screen_ocr::set_region_ocr_shortcut,
+            screen_ocr::capture_region_ocr,
             pockets::get_clipboard_settings,
             pockets::set_clipboard_history_enabled,
             pockets::set_clipboard_retention_days,
@@ -665,6 +680,8 @@ pub fn run() {
             app.manage(agents::init(app.handle(), &saved_config));
             app.manage(pockets::PocketState::new(&saved_config));
             pockets::init(app.handle(), &saved_config);
+            app.manage(screen_ocr::ScreenOcrState::new(&saved_config));
+            screen_ocr::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));
             if saved_config.double_tap_fn_enabled {

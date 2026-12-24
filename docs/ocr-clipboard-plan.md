@@ -59,6 +59,25 @@ covers stages 1-4 below. Saved-screenshot clipboard handoff is stage 5, and
 - Copy is a separate native action and rejects empty text. OCR output is not
   "cleaned up" because that can corrupt code and identifiers.
 
+## Large images, region OCR and Auto-OCR (2026-12-23)
+
+This supersedes the 40 MiB / 24 MP refusal limits and "no screen-region OCR,
+no automatic OCR" above.
+
+- An image whose longest side exceeds the setting (default 2560px, 1440 to
+  3840) is downscaled, converted to grayscale on white and contrast
+  stretched. The short side isn't taken below 1440px, so long scrolling
+  captures stay legible. Refused only if unreadable, over 100 MiB, or over
+  200 MP.
+- Region OCR (default ⇧⌘O, can be switched off) uses `screencapture -i`,
+  needs Screen Recording, copies the text and, with history on, stores it
+  tagged `ocr`. Text that looks like a secret is copied as concealed and not
+  stored.
+- Auto-OCR (off by default) reads copied images in a background queue that
+  explicit OCR doesn't cancel. Only text is kept.
+- Automatic capture skips Universal Clipboard values. Add to Pocket still
+  takes them.
+
 ## Permission-aware clipboard history
 
 - **Keep clipboard history** is off by default. Enabling or launching primes

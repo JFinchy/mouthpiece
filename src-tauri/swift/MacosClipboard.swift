@@ -234,10 +234,11 @@ public func mpClipboardReadImage(
         let items = board.pasteboardItems ?? []
         if excluded(items, includeGenerated: true) { return 2 }
         if items.contains(where: { hasMarker($0, fileURLMarker) }) { return 3 }
-        let maxPixels = 24_000_000
-        let maxBytes = 40 * 1024 * 1024
-        // Prefer the raw PNG bytes when present: no decode or re-encode.
-        if let raw = board.data(forType: .png) {
+        // The same outer bounds as VisionOCR.swift, which downscales.
+        let maxPixels = 200_000_000
+        let maxBytes = 100 * 1024 * 1024
+        // Prefer raw PNG or TIFF bytes: no decode or re-encode on this thread.
+        if let raw = board.data(forType: .png) ?? board.data(forType: .tiff) {
             if raw.count > maxBytes { return 5 }
             if let rep = NSBitmapImageRep(data: raw) {
                 let (pixels, overflow) = rep.pixelsWide.multipliedReportingOverflow(by: rep.pixelsHigh)

@@ -52,6 +52,24 @@ test.describe("clipboard", () => {
     await expect(page.getByTestId("ocr-result")).toHaveCount(0);
   });
 
+  test("OCR options save, and a shrunk image says so", async ({ page }) => {
+    await openClipboard(page, { ocrNote: "Compressed 14.2 MB → 1.1 MB · 42 words read" });
+    const section = page.getByTestId("ocr-section");
+
+    await section.getByRole("button", { name: "Read clipboard image" }).click();
+    await expect(page.getByTestId("ocr-result")).toContainText("Compressed 14.2 MB → 1.1 MB · 42 words read");
+
+    await section.getByRole("slider", { name: "Shrink images larger than" }).press("ArrowRight");
+    await expect.poll(() => calls(page, "set_ocr_max_edge")).toEqual([{ maxEdge: 2720 }]);
+
+    await section.getByRole("checkbox", { name: /Read copied images/ }).check();
+    expect(await calls(page, "set_auto_ocr")).toEqual([{ enabled: true }]);
+    await section.getByRole("checkbox", { name: /Region OCR shortcut/ }).uncheck();
+    expect(await calls(page, "set_region_ocr_enabled")).toEqual([{ enabled: false }]);
+    await section.getByRole("button", { name: "Capture a region now" }).click();
+    expect(await calls(page, "capture_region_ocr")).toEqual([{}]);
+  });
+
   test("history starts off, can be enabled, and can add the current clip to Pocket", async ({ page }) => {
     await openClipboard(page);
     const manager = page.getByTestId("pocket-manager");

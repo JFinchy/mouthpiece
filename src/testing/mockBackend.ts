@@ -63,6 +63,8 @@ export type Scenario = {
   ocrText?: string | null;
   /// OCR command fails with this message.
   ocrError?: string;
+  /// The compression note OCR returns for a downscaled image.
+  ocrNote?: string;
   /// Saved meetings; defaults to one transcribed and one not.
   meetings?: { id: string; title: string; detail: string | null; state: string; text?: string }[];
   /// What Jargon's "Explain it aloud" hears, and the grade the model gives.
@@ -180,6 +182,13 @@ function initialState(scenario: Scenario) {
         tags: ["Sensitive"],
       },
     ]) as { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[],
+    ocr: {
+      max_edge: 2560,
+      auto_ocr: false,
+      region_enabled: true,
+      shortcut: { meta: true, ctrl: false, alt: false, shift: true, code: "KeyO" },
+      shortcut_error: null as string | null,
+    },
     ocrText: scenario.ocrText === undefined ? "function retry() {\n  return true;\n}" : scenario.ocrText,
     copiedText: null as string | null,
     combinedIds: [] as string[],
@@ -893,11 +902,11 @@ export function installMockBackend() {
     // OCR + clipboard history/Pockets
     choose_ocr_image: () => {
       if (scenario.ocrError) throw scenario.ocrError;
-      return state.ocrText === null ? { text: "", source: "file" } : { text: state.ocrText, source: "file" };
+      return { text: state.ocrText ?? "", source: "file", note: scenario.ocrNote ?? null };
     },
     read_clipboard_image: () => {
       if (scenario.ocrError) throw scenario.ocrError;
-      return state.ocrText === null ? { text: "", source: "clipboard" } : { text: state.ocrText, source: "clipboard" };
+      return { text: state.ocrText ?? "", source: "clipboard", note: scenario.ocrNote ?? null };
     },
     copy_ocr_text: (args) => {
       if (!String(args.text ?? "")) throw "There is no recognized text to copy.";
@@ -905,6 +914,24 @@ export function installMockBackend() {
       return null;
     },
     cancel_ocr: () => null,
+    get_ocr_settings: () => ({ ...state.ocr, shortcut: { ...state.ocr.shortcut } }),
+    set_ocr_max_edge: (args) => {
+      state.ocr.max_edge = Number(args.maxEdge);
+      return null;
+    },
+    set_auto_ocr: (args) => {
+      state.ocr.auto_ocr = Boolean(args.enabled);
+      return null;
+    },
+    set_region_ocr_enabled: (args) => {
+      state.ocr.region_enabled = Boolean(args.enabled);
+      return null;
+    },
+    set_region_ocr_shortcut: (args) => {
+      state.ocr.shortcut = args.newCfg as typeof state.ocr.shortcut;
+      return state.ocr.shortcut;
+    },
+    capture_region_ocr: () => null,
     copy_text_command: (args) => {
       state.copiedText = String(args.text ?? "");
       return null;

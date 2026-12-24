@@ -6,7 +6,14 @@ import { shortcutLabel, type ShortcutConfig } from "../../shortcut";
 import { IGNORED_KEYS } from "./dictation";
 import { LockedHistory, useHistoryLock } from "./privacy";
 
-type OcrResult = { text: string; source: string };
+type OcrResult = { text: string; source: string; note: string | null };
+type OcrSettings = {
+  max_edge: number;
+  auto_ocr: boolean;
+  region_enabled: boolean;
+  shortcut: ShortcutConfig;
+  shortcut_error: string | null;
+};
 type CaptureStatus = "disabled" | "capturing" | "permission_needed" | "denied" | "paused_compare" | "storage_error";
 type AccessBehavior = "unsupported" | "default" | "ask" | "always_allow" | "always_deny";
 type ClipboardSettings = {
@@ -31,6 +38,84 @@ type Clip = {
   tags: string[];
 };
 type PocketAction = { status: "added" | "already_in_pocket" | "sensitive"; id: string | null };
+
+function OcrOptions() {
+  const [settings, setSettings] = useState<OcrSettings | null>(null);
+  const [edge, setEdge] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(() => {
+    invoke<OcrSettings>("get_ocr_settings")
+      .then(setSettings)
+      .catch((err) => notifyError("get_ocr_settings", err));
+  }, []);
+  useEffect(refresh, [refresh]);
+
+  function change(command: string, args: Record<string, unknown>) {
+    setError(null);
+    invoke(command, args)
+      .catch((err) => setError(String(err)))
+      .finally(refresh);
+  }
+
+  if (!settings) return null;
+  const shownEdge = edge ?? settings.max_edge;
+  const saveEdge = () => {
+    if (edge !== null) change("set_ocr_max_edge", { maxEdge: edge });
+    setEdge(null);
+  };
+
+  return (
+    <div className="mt-4 space-y-3 border-t border-base-content/10 pt-3 text-xs">
+      <label className="flex flex-wrap items-center gap-2">
+        <span className="opacity-60">Shrink images larger than {shownEdge}px before reading</span>
+        <input
+          type="range"
+          className="range range-xs w-40"
+          min={1440}
+          max={3840}
+          step={160}
+          value={shownEdge}
+          onChange={(event) => setEdge(Number(event.target.value))}
+          onPointerUp={saveEdge}
+          onKeyUp={saveEdge}
+          aria-label="Shrink images larger than"
+        />
+      </label>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="toggle toggle-xs"
+          checked={settings.auto_ocr}
+          onChange={(event) => change("set_auto_ocr", { enabled: event.target.checked })}
+        />
+        Read copied images and screenshots into clipboard history
+      </label>
+      <p className="opacity-50">Needs clipboard history on. Only the text is kept, never the image.</p>
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="toggle toggle-xs"
+          checked={settings.region_enabled}
+          onChange={(event) => change("set_region_ocr_enabled", { enabled: event.target.checked })}
+        />
+        Region OCR shortcut: drag over any part of the screen to copy its text
+      </label>
+      <ShortcutRecorder
+        label="Region OCR shortcut"
+        shortcut={settings.shortcut}
+        command="set_region_ocr_shortcut"
+        hint="While on, the app in front no longer receives this combination."
+        error={settings.shortcut_error}
+        onChange={refresh}
+      />
+      <button className="btn btn-sm" onClick={() => change("capture_region_ocr", {})}>
+        Capture a region now
+      </button>
+      {error && <p className="text-error" role="alert">{error}</p>}
+    </div>
+  );
+}
 
 function OcrSection() {
   const [result, setResult] = useState<OcrResult | null>(null);
@@ -100,8 +185,8 @@ function OcrSection() {
     <div className="mb-4 rounded-lg border border-base-content/10 bg-base-100 p-4" data-testid="ocr-section">
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide opacity-60">Read text from an image</h3>
       <p className="mb-3 text-xs opacity-60">
-        Apple Vision reads text on this Mac. Images aren't saved or added to history. Line order is best effort,
-        especially for columns and code layouts.
+        Apple Vision reads text on this Mac. Images aren't saved. Line order is best effort, especially for
+        columns and code layouts.
       </p>
       <div className="flex flex-wrap gap-2">
         <button className="btn btn-primary btn-sm" onClick={() => recognize("file")}>
@@ -121,6 +206,7 @@ function OcrSection() {
               {copied ? "Copied" : "Copy text"}
             </button>
           </div>
+          {result.note && <p className="mb-2 text-xs opacity-60">{result.note}</p>}
           {result.text ? (
             <pre className="max-h-64 overflow-auto whitespace-pre-wrap font-mono text-xs">{result.text}</pre>
           ) : (
@@ -128,11 +214,26 @@ function OcrSection() {
           )}
         </div>
       )}
+      <OcrOptions />
     </div>
   );
 }
 
-function PocketShortcut({ settings, onChange }: { settings: ClipboardSettings; onChange: () => void }) {
+function ShortcutRecorder({
+  label,
+  shortcut,
+  command,
+  hint,
+  error: saved,
+  onChange,
+}: {
+  label: string;
+  shortcut: ShortcutConfig;
+  command: string;
+  hint: string;
+  error: string | null;
+  onChange: () => void;
+}) {
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -155,23 +256,23 @@ function PocketShortcut({ settings, onChange }: { settings: ClipboardSettings; o
       };
       setListening(false);
       setError(null);
-      invoke<ShortcutConfig>("set_pocket_shortcut", { newCfg: next })
+      invoke<ShortcutConfig>(command, { newCfg: next })
         .then(() => onChange())
         .catch((err) => setError(String(err)));
     }
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [listening, onChange]);
+  }, [command, listening, onChange]);
 
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-      <span className="opacity-60">Add to Pocket shortcut</span>
+      <span className="opacity-60">{label}</span>
       <button className={`btn btn-xs ${listening ? "btn-primary" : ""}`} onClick={() => setListening(true)}>
-        {listening ? "Press a combo… (Esc to cancel)" : shortcutLabel(settings.shortcut)}
+        {listening ? "Press a combo… (Esc to cancel)" : shortcutLabel(shortcut)}
       </button>
-      <span className="opacity-50">Customizable; avoid shortcuts used by the app in front.</span>
-      {(error || settings.shortcut_error) && (
-        <span className="w-full text-error">{error || settings.shortcut_error}</span>
+      <span className="opacity-50">{hint}</span>
+      {(error || saved) && (
+        <span className="w-full text-error">{error || saved}</span>
       )}
     </div>
   );
@@ -337,7 +438,14 @@ function PocketManager() {
               {settings.entries} clips · {settings.pinned}/25 pinned · {(settings.text_bytes / 1024).toFixed(0)} KiB
             </span>
           </div>
-          <PocketShortcut settings={settings} onChange={refreshSettings} />
+          <ShortcutRecorder
+            label="Add to Pocket shortcut"
+            shortcut={settings.shortcut}
+            command="set_pocket_shortcut"
+            hint="Customizable; avoid shortcuts used by the app in front."
+            error={settings.shortcut_error}
+            onChange={refreshSettings}
+          />
           <p className="mt-2 text-xs opacity-50">
             Pinned items are kept until deleted (25 maximum). Clear all can't retract the system clipboard, other
             managers, backups, or APFS snapshots.

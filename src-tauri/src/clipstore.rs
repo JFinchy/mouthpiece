@@ -110,6 +110,8 @@ pub enum Kind {
     Json,
     Text,
     Url,
+    /// Text read from an image.
+    Ocr,
 }
 
 impl Kind {
@@ -120,6 +122,7 @@ impl Kind {
             Kind::Json => "json",
             Kind::Text => "text",
             Kind::Url => "url",
+            Kind::Ocr => "ocr",
         }
     }
 }
