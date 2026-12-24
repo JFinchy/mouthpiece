@@ -387,11 +387,13 @@ fn clear_damaged_store(dir: &Path) -> Result<(), String> {
     // An unreadable old history file is the usual cause.
     remove(legacy_path(dir))?;
     remove_legacy_leftovers(dir);
-    match Db::open(&db_path(dir)) {
-        Ok(mut db) => db.transaction(|tx| tx.clear()),
+    // Damaged pages can let a database open and then fail on use.
+    let unusable = |err: &str| err.contains("not a database") || err.contains("malformed");
+    match Db::open(&db_path(dir)).and_then(|mut db| db.transaction(|tx| tx.clear())) {
+        Ok(()) => Ok(()),
         // Only a file that isn't a usable database is moved; a full disk, a
         // busy file or a newer version's history is left exactly as it is.
-        Err(err) if err.contains("not a database") || err.contains("malformed") => {
+        Err(err) if unusable(&err) => {
             let aside = dir.join(format!("clips.db.damaged-{}", now_ms()));
             std::fs::rename(db_path(dir), aside)
                 .map_err(|e| format!("Couldn't set the damaged history aside: {e}"))?;
