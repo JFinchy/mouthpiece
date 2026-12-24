@@ -72,6 +72,12 @@ pub fn paste_text(text: &str) -> Result<(), String> {
     command_chord(Chord::Paste)
 }
 
+/// Sends ⌘V for something already on the clipboard.
+pub fn press_paste() -> Result<(), String> {
+    thread::sleep(Duration::from_millis(50));
+    command_chord(Chord::Paste)
+}
+
 /// Simulates pressing Enter — used by the "press enter" voice command
 /// (`punctuation::extract_press_enter`) after the transcript itself has
 /// already been delivered. Requires Accessibility permission, same as

@@ -17,6 +17,8 @@ const DEFAULT_POCKET: i64 = 1;
 pub const MAX_TOTAL_TEXT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_ORDINARY: usize = 100;
 pub const MAX_PINNED: usize = 25;
+/// Unpinned image clips kept; each is at most `media::MAX_BYTES` on disk.
+pub const MAX_IMAGES: usize = 30;
 
 const SCHEMA: &str = r#"
 CREATE TABLE meta(key TEXT PRIMARY KEY, value INTEGER NOT NULL);
@@ -112,6 +114,10 @@ pub enum Kind {
     Url,
     /// Text read from an image.
     Ocr,
+    /// The picture is on disk; the body only describes it.
+    Image,
+    /// Copied files; the body lists their paths.
+    File,
 }
 
 impl Kind {
@@ -123,6 +129,8 @@ impl Kind {
             Kind::Text => "text",
             Kind::Url => "url",
             Kind::Ocr => "ocr",
+            Kind::Image => "image",
+            Kind::File => "file",
         }
     }
 }
@@ -597,6 +605,18 @@ impl Tx<'_> {
         Ok(names)
     }
 
+    pub fn image_ids(&self) -> Result<std::collections::HashSet<String>, String> {
+        let mut statement = self
+            .0
+            .prepare("SELECT id FROM clips WHERE kind = 'image'")
+            .map_err(db_error)?;
+        let ids = statement
+            .query_map([], |row| row.get(0))
+            .and_then(Iterator::collect)
+            .map_err(db_error)?;
+        Ok(ids)
+    }
+
     pub fn delete(&self, id: &str) -> Result<(), String> {
         match self
             .0
@@ -693,6 +713,18 @@ impl Tx<'_> {
                     MAX_ORDINARY as i64,
                     MAX_TOTAL_TEXT_BYTES as i64 - pinned_bytes
                 ],
+            )
+            .map_err(db_error)?;
+        removed += self
+            .0
+            .execute(
+                "DELETE FROM clips WHERE rowid IN (
+                   SELECT rowid FROM clips
+                   WHERE kind = 'image'
+                     AND rowid NOT IN (SELECT clip_rowid FROM pocket_items)
+                   ORDER BY updated_ms DESC, sequence DESC
+                   LIMIT -1 OFFSET ?1)",
+                [MAX_IMAGES as i64],
             )
             .map_err(db_error)?;
         if removed > 0 {

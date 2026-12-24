@@ -182,14 +182,28 @@ pub fn paste_into_front_app(app: &AppHandle, text: &str) -> Result<(), String> {
         crate::paste::copy_text(text)?;
         return Err("Copied. Allow Accessibility for Mouthpiece to paste directly.".to_string());
     }
+    hide_and_wait(app);
+    crate::paste::paste_text(text)
+}
+
+fn hide_and_wait(app: &AppHandle) {
     hide_popup(app.clone());
     std::thread::sleep(std::time::Duration::from_millis(80));
-    crate::paste::paste_text(text)
+}
+
+/// Like `paste_into_front_app`, for a picture or files already copied.
+pub fn paste_clipboard(app: &AppHandle) -> Result<(), String> {
+    if !crate::paste::accessibility_trusted() {
+        return Err("Copied. Allow Accessibility for Mouthpiece to paste directly.".to_string());
+    }
+    hide_and_wait(app);
+    crate::paste::press_paste()
 }
 
 #[derive(Serialize)]
 pub struct PopupSettings {
     enabled: bool,
+    keep_images: bool,
     shortcut: ShortcutConfig,
     shortcut_error: Option<String>,
 }
@@ -199,6 +213,7 @@ pub fn get_popup_settings(app: AppHandle, state: State<PopupState>) -> PopupSett
     let cfg = crate::config::load(&app);
     PopupSettings {
         enabled: cfg.popup_enabled,
+        keep_images: cfg.keep_images,
         shortcut: configured(&cfg),
         shortcut_error: state.error.lock().unwrap().clone(),
     }
@@ -223,6 +238,11 @@ pub fn set_popup_enabled(
         *state.error.lock().unwrap() = None;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn set_keep_images(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.keep_images = enabled).map(|_| ())
 }
 
 #[tauri::command]

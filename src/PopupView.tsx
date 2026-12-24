@@ -29,7 +29,7 @@ const TRANSFORMS: { id: Transform; label: string }[] = [
   { id: "flatten", label: "Flatten to one line" },
 ];
 
-const TYPES = ["Code", "Command", "JSON", "Text", "URL", "OCR"];
+const TYPES = ["Code", "Command", "JSON", "Text", "URL", "Image", "File", "OCR"];
 const MONO = new Set(["Code", "Command", "JSON", "URL"]);
 const DENSITY_KEY = "popup-density";
 
@@ -79,6 +79,7 @@ export default function PopupView() {
   const [text, setText] = useState<{ id: string; value: string } | null>(null);
   const [transformed, setTransformed] = useState<{ transform: Transform; value: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [picture, setPicture] = useState<{ id: string; url: string } | null>(null);
   const anchor = useRef(0);
   const request = useRef(0);
   const search = useRef<HTMLInputElement>(null);
@@ -115,6 +116,7 @@ export default function PopupView() {
       setAllTags([]);
       setSelected(new Set());
       setText(null);
+      setPicture(null);
       setTransformed(null);
       return;
     }
@@ -167,6 +169,28 @@ export default function PopupView() {
       stale = true;
     };
   }, [activeTextId]);
+
+  const imageId = active?.kind === "Image" ? active.id : null;
+  useEffect(() => {
+    if (!imageId) return;
+    let stale = false;
+    invoke<string>("get_clipboard_image", { id: imageId })
+      .then((url) => !stale && setPicture({ id: imageId, url }))
+      .catch((err) => !stale && setMessage(String(err)));
+    return () => {
+      stale = true;
+    };
+  }, [imageId]);
+
+  function readText(clip: Clip | null, keep: boolean) {
+    if (clip?.kind !== "Image") return;
+    setMessage("Reading…");
+    run(async () => {
+      await invoke("ocr_clipboard_entry", { id: clip.id, keep });
+      setMessage(keep ? "Text added to history" : "Text copied");
+      load();
+    });
+  }
 
   useEffect(() => {
     if (active) document.getElementById(`clip-${active.id}`)?.scrollIntoView({ block: "nearest" });
@@ -252,6 +276,14 @@ export default function PopupView() {
       } else if (command && event.key.toLowerCase() === "d") {
         event.preventDefault();
         toggleDensity();
+      } else if (command && event.key.toLowerCase() === "o") {
+        event.preventDefault();
+        readText(active, true);
+      } else if (command && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        if (active?.kind === "Image" || active?.kind === "File") {
+          run(() => invoke("quick_look_clipboard_entry", { id: active.id }));
+        }
       } else if (command && event.key.toLowerCase() === "t") {
         event.preventDefault();
         if (chosen.length >= 2) setBulkOpen((open) => !open);
@@ -430,9 +462,15 @@ export default function PopupView() {
                     <span>{active.kind}{transformed ? " · transformed" : ""}</span>
                     <span>{active.source?.app_name}</span>
                   </p>
+                  {active.kind === "Image" ? (
+                    picture?.id === active.id && (
+                      <img src={picture.url} alt={active.preview} className="max-h-56 w-full rounded-md bg-base-100 object-contain" />
+                    )
+                  ) : (
                   <pre data-testid="clip-text" className={`max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-2 text-xs ${MONO.has(active.kind) || transformed ? "font-mono" : "font-sans"}`}>
                     {transformed?.value ?? fullText ?? active.preview}
                   </pre>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button className="btn btn-primary btn-xs" onClick={() => use(active, true, transformed?.transform)}>Paste</button>
                     <button className="btn btn-xs" onClick={() => use(active, false, transformed?.transform)}>Copy</button>
@@ -454,6 +492,22 @@ export default function PopupView() {
                     <TagInput id="inline-tag" onAdd={(name) => setTagOn([active.id], name, true)} />
                   </div>
 
+                  {(active.kind === "Image" || active.kind === "File") && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {active.kind === "Image" && (
+                        <>
+                          <button className="btn btn-xs" onClick={() => readText(active, true)}>Extract text (⌘O)</button>
+                          <button className="btn btn-xs" onClick={() => readText(active, false)}>Copy OCR text only</button>
+                        </>
+                      )}
+                      <button className="btn btn-xs" onClick={() => run(() => invoke("quick_look_clipboard_entry", { id: active.id }))}>
+                        Quick Look (⌘Y)
+                      </button>
+                    </div>
+                  )}
+
+                  {active.kind !== "Image" && active.kind !== "File" && (
+                  <>
                   <h3 className="mb-1 mt-4 text-xs font-semibold uppercase opacity-60">Transforms</h3>
                   <div className="grid grid-cols-2 gap-1">
                     {TRANSFORMS.map(({ id, label }) => (
@@ -470,6 +524,8 @@ export default function PopupView() {
                       </button>
                     ))}
                   </div>
+                  </>
+                  )}
                 </>
               )}
             </div>

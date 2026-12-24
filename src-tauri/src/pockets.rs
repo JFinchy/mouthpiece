@@ -6,6 +6,7 @@
 use crate::clipstore::{Clip, Db, Kind, NewClip, Source, Tx, DB_ERROR};
 use crate::secrets::{is_secret, likely_secret};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -372,8 +373,63 @@ fn with_store<T>(
 fn mutate<T>(app: &AppHandle, work: impl FnOnce(&Tx) -> Result<T, String>) -> Result<T, String> {
     let value = with_store(app, work)?;
     set_storage_error(app, None);
+    sweep_images(app);
     announce(app);
     Ok(value)
+}
+
+/// Under the store lock, so a picture being saved isn't taken for an orphan.
+fn sweep_images(app: &AppHandle) {
+    let result = with_store(app, |tx| {
+        let live = tx.image_ids()?;
+        store_dir(app).map(|dir| crate::media::sweep(&dir, &live))
+    });
+    if let Err(err) = result {
+        crate::applog!("clipboard: image cleanup skipped: {err}");
+    }
+}
+
+/// Keeps a copied picture, if history is still on and was not cleared.
+pub fn save_image(app: &AppHandle, image: &[u8], epoch: u64) -> Result<(), String> {
+    let state = app.state::<PocketState>();
+    let stale = || state.current_epoch() != epoch || !state.enabled.load(Ordering::SeqCst);
+    if stale() || image.len() > crate::media::MAX_BYTES {
+        return Ok(());
+    }
+    // Stored as PNG whatever was copied, which the clipboard may give as TIFF.
+    let png = if image.starts_with(b"\x89PNG") {
+        image.to_vec()
+    } else {
+        crate::pasteboard::image_preview(image, 8192)?.0
+    };
+    let (preview, width, height) =
+        crate::pasteboard::image_preview(&png, crate::media::PREVIEW_EDGE)?;
+    let digest: String = Sha256::digest(&png)
+        .iter()
+        .take(6)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let body = format!("Image {width}×{height} · {digest}");
+    let dir = store_dir(app)?;
+    let days = crate::config::load(app).clipboard_retention_days;
+    mutate(app, |tx| {
+        if stale() {
+            return Ok(());
+        }
+        let now = now_ms();
+        let saved = tx.save(NewClip {
+            text: Some(&body),
+            kind: Kind::Image,
+            tags: &[],
+            source: None,
+            now_ms: now,
+            pin: false,
+        })?;
+        crate::media::write(&crate::media::original(&dir, &saved.id), &png)?;
+        crate::media::write(&crate::media::preview(&dir, &saved.id), &preview)?;
+        tx.enforce_limits(days, now)?;
+        Ok(())
+    })
 }
 
 pub fn make_private(app: &AppHandle) {
@@ -409,7 +465,10 @@ fn announce(app: &AppHandle) {
 fn retain_store(app: &AppHandle) {
     let days = crate::config::load(app).clipboard_retention_days;
     match with_store(app, |tx| tx.enforce_limits(days, now_ms())) {
-        Ok(true) => announce(app),
+        Ok(true) => {
+            sweep_images(app);
+            announce(app)
+        }
         Ok(false) => {}
         Err(err) => crate::applog!("clipboard: retention skipped: {err}"),
     }
@@ -559,7 +618,13 @@ fn ingest_snapshot(
     if automatic && snapshot.status == crate::pasteboard::SnapshotStatus::NoText {
         crate::screen_ocr::clipboard_image_changed(app, snapshot.start_change_count, epoch);
     }
-    let Some(text) = snapshot.coherent_text().map(str::to_string) else {
+    // Copied files are kept as their paths.
+    let files = (snapshot.status == crate::pasteboard::SnapshotStatus::Files
+        && snapshot.start_change_count == snapshot.end_change_count)
+        .then(|| snapshot.files.as_ref().map(|files| files.join("\n")))
+        .flatten();
+    let is_files = files.is_some();
+    let Some(text) = files.or_else(|| snapshot.coherent_text().map(str::to_string)) else {
         return Err(match snapshot.status {
             crate::pasteboard::SnapshotStatus::Excluded => {
                 "This clipboard value is marked private, transient, or generated and wasn't saved."
@@ -586,7 +651,13 @@ fn ingest_snapshot(
         return Err("Likely password or token · not added to Pocket.".to_string());
     }
     let source = capture_source(&snapshot, before, after).map(ClipSource::into_store);
-    let (kind, tags) = stored_text.map_or((Kind::Text, Vec::new()), classify);
+    let (kind, tags) = stored_text.map_or((Kind::Text, Vec::new()), |text| {
+        if is_files {
+            (Kind::File, Vec::new())
+        } else {
+            classify(text)
+        }
+    });
     let state = app.state::<PocketState>();
     let stale =
         || state.current_epoch() != epoch || (automatic && !state.enabled.load(Ordering::SeqCst));
@@ -929,6 +1000,9 @@ fn clip_text(
     let text = clip
         .body
         .ok_or("Sensitive content was not stored and can't be used.")?;
+    if transform.is_some() && matches!(clip.kind.as_str(), "image" | "file") {
+        return Err("Transforms work on text clips.".to_string());
+    }
     match transform {
         Some(transform) => crate::transforms::apply(transform, &text),
         None => Ok(text),
@@ -955,10 +1029,98 @@ pub fn use_clipboard_entry(
     paste: bool,
 ) -> Result<(), String> {
     let text = clip_text(&app, &id, transform)?;
-    if !paste {
-        return crate::paste::copy_text(&text);
+    let clip = with_store(&app, |tx| tx.get(&id))?.ok_or("That clip no longer exists.")?;
+    let media = match clip.kind.as_str() {
+        "image" => Some((read_image(&app, &id, false)?, true)),
+        "file" => Some((text.clone().into_bytes(), false)),
+        _ => None,
+    };
+    match media {
+        Some((bytes, is_image)) => {
+            crate::pasteboard::write_media(bytes, is_image)?;
+            if paste {
+                crate::popup::paste_clipboard(&app)?;
+            }
+            Ok(())
+        }
+        None if paste => crate::popup::paste_into_front_app(&app, &text),
+        None => crate::paste::copy_text(&text),
     }
-    crate::popup::paste_into_front_app(&app, &text)
+}
+
+fn read_image(app: &AppHandle, id: &str, preview: bool) -> Result<Vec<u8>, String> {
+    crate::privacy::require_history_unlocked(app)?;
+    let clip = with_store(app, |tx| tx.get(id))?.ok_or("That clip no longer exists.")?;
+    if clip.kind != "image" {
+        return Err("That clip isn't an image.".to_string());
+    }
+    let dir = store_dir(app)?;
+    let path = if preview {
+        crate::media::preview(&dir, &clip.id)
+    } else {
+        crate::media::original(&dir, &clip.id)
+    };
+    std::fs::read(path).map_err(|_| "The picture is no longer on disk.".to_string())
+}
+
+/// The preview as a data URL, which the content security policy allows.
+#[tauri::command(async)]
+pub fn get_clipboard_image(app: AppHandle, id: String) -> Result<String, String> {
+    use base64::Engine;
+    let bytes = read_image(&app, &id, true)?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(format!("data:image/png;base64,{encoded}"))
+}
+
+/// Reads an image clip's text. `keep` adds it to history; otherwise it is
+/// only copied.
+#[tauri::command(async)]
+pub fn ocr_clipboard_entry(app: AppHandle, id: String, keep: bool) -> Result<String, String> {
+    let image = read_image(&app, &id, false)?;
+    let epoch = epoch(&app);
+    let edge = crate::config::load(&app).ocr_max_edge;
+    let result = crate::ocr::recognize_bytes(image, edge, crate::ocr::Lane::Interactive)?;
+    if result.text.is_empty() {
+        return Err("No text found in that image.".to_string());
+    }
+    if keep {
+        save_recognized_text(&app, &result.text, epoch)?;
+    } else if likely_secret(&result.text) {
+        crate::pasteboard::write_concealed_text(&result.text)?;
+    } else {
+        crate::paste::copy_text(&result.text)?;
+    }
+    Ok(result.text)
+}
+
+/// Opens Quick Look on an image or the files of a file clip.
+#[tauri::command(async)]
+pub fn quick_look_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    let clip = with_store(&app, |tx| tx.get(&id))?.ok_or("That clip no longer exists.")?;
+    let paths: Vec<PathBuf> = match clip.kind.as_str() {
+        "image" => vec![crate::media::original(&store_dir(&app)?, &clip.id)],
+        "file" => clip
+            .body
+            .unwrap_or_default()
+            .lines()
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute() && path.exists())
+            .collect(),
+        _ => Vec::new(),
+    };
+    if paths.is_empty() {
+        return Err("There's nothing on disk to preview.".to_string());
+    }
+    let mut child = std::process::Command::new("/usr/bin/qlmanage")
+        .arg("-p")
+        .args(paths)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Couldn't open Quick Look: {e}"))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -1080,6 +1242,7 @@ pub fn clear_clipboard_entries(app: AppHandle) -> Result<(), String> {
         let _guard = STORE_LOCK.lock().unwrap();
         let dir = store_dir(&app)?;
         remove_legacy_leftovers(&dir);
+        crate::media::sweep(&dir, &Default::default());
         for path in [
             legacy_path(&dir),
             db_path(&dir),
@@ -1111,6 +1274,9 @@ pub fn copy_clipboard_entries(app: AppHandle, ids: Vec<String>) -> Result<(), St
             })
             .collect::<Result<Vec<_>, String>>()
     })?;
+    if selected.iter().any(|clip| clip.kind == "image") {
+        return Err("Images can't be combined with text.".to_string());
+    }
     if selected.iter().any(|clip| clip.sensitive) {
         return Err("A sensitive marker has no stored text and can't be combined.".to_string());
     }

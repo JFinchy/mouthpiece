@@ -182,7 +182,7 @@ function initialState(scenario: Scenario) {
         tags: ["Sensitive"],
       },
     ]) as { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[],
-    popup: { enabled: true, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
+    popup: { enabled: true, keep_images: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
     ocr: {
       max_edge: 2560,
       auto_ocr: false,
@@ -1037,6 +1037,19 @@ export function installMockBackend() {
       if (historyLocked()) throw "History is locked.";
       return null;
     },
+    set_keep_images: (args) => {
+      state.popup.keep_images = Boolean(args.enabled);
+      return null;
+    },
+    get_clipboard_image: () => {
+      if (historyLocked()) throw "History is locked.";
+      return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWQNWwAAAABJRU5ErkJggg==";
+    },
+    ocr_clipboard_entry: () => {
+      if (historyLocked()) throw "History is locked.";
+      return "recognized text";
+    },
+    quick_look_clipboard_entry: () => null,
     show_popup: () => null,
     hide_popup: () => null,
     get_popup_settings: () => ({ ...state.popup, shortcut: { ...state.popup.shortcut } }),

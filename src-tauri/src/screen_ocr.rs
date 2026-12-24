@@ -310,7 +310,8 @@ struct Copied {
 /// Called by the clipboard monitor for a new value with no text. Reads the
 /// image now, while it is still on the clipboard, and queues the OCR.
 pub fn clipboard_image_changed(app: &AppHandle, generation: i64, epoch: u64) {
-    if !crate::config::load(app).auto_ocr {
+    let cfg = crate::config::load(app);
+    if !cfg.auto_ocr && !cfg.keep_images {
         return;
     }
     // No image, a copied file, or a private value: nothing to read.
@@ -334,7 +335,16 @@ fn queue(app: &AppHandle) -> &'static SyncSender<Copied> {
         std::thread::spawn(move || {
             while let Ok(copied) = rx.recv() {
                 let cfg = crate::config::load(&app);
-                if !cfg.auto_ocr || crate::pockets::epoch(&app) != copied.epoch {
+                if crate::pockets::epoch(&app) != copied.epoch {
+                    continue;
+                }
+                if cfg.keep_images {
+                    if let Err(err) = crate::pockets::save_image(&app, &copied.image, copied.epoch)
+                    {
+                        crate::applog!("clipboard: {err}");
+                    }
+                }
+                if !cfg.auto_ocr {
                     continue;
                 }
                 let saved =

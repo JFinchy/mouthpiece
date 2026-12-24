@@ -6,6 +6,7 @@
 
 import AppKit
 import Foundation
+import ImageIO
 
 private let concealedMarkers: Set<String> = [
     "org.nspasteboard.ConcealedType",
@@ -29,6 +30,7 @@ private struct Snapshot: Encodable {
     let text: String?
     let declaredSource: String?
     let remote: Bool
+    let files: [String]?
 }
 
 private func pasteboard(_ name: UnsafePointer<UInt8>?, _ count: Int) -> NSPasteboard? {
@@ -109,7 +111,9 @@ public func mpClipboardSnapshot(
 
         // Exclusion markers are inspected before ANY content read — including
         // the declared-source string — so excluded snapshots carry nothing.
-        func finish(_ status: String, text: String? = nil, declaredSource: String? = nil) -> Bool {
+        func finish(
+            _ status: String, text: String? = nil, declaredSource: String? = nil, files: [String]? = nil
+        ) -> Bool {
             let end = board.changeCount
             let coherent = start == end
             return returnJSON(
@@ -119,7 +123,8 @@ public func mpClipboardSnapshot(
                     status: coherent ? status : "unstable",
                     text: coherent ? text : nil,
                     declaredSource: coherent ? declaredSource : nil,
-                    remote: remote
+                    remote: remote,
+                    files: coherent ? files : nil
                 ), out, outCount)
         }
 
@@ -129,6 +134,18 @@ public func mpClipboardSnapshot(
         let declaredSource = items.count == 1
             ? items[0].string(forType: NSPasteboard.PasteboardType(sourceMarker))
             : nil
+        // Finder puts a file's name on the clipboard as text too, so files
+        // are reported first. Explicit text reads still get the text.
+        if !firstStringFallback {
+            let files = items.compactMap { item -> String? in
+                item.string(forType: NSPasteboard.PasteboardType(fileURLMarker))
+                    .flatMap { URL(string: $0) }
+                    .map { ($0 as NSURL).filePathURL?.path ?? $0.path }
+            }
+            if !files.isEmpty {
+                return finish("files", declaredSource: declaredSource, files: files)
+            }
+        }
         // NSPasteboard.string(forType:) concatenates matching strings across
         // items. Automatic capture restricts itself to one unambiguous item;
         // explicit reads (paste verification, "append clipboard") may fall
@@ -277,6 +294,72 @@ public func mpClipboardReadImage(
         else { return 1 }
         if png.count > maxBytes { return 5 }
         return returnBytes(png, out, outCount) ? 0 : 4
+    }
+}
+
+/// Puts files (newline-separated paths) or a PNG on the clipboard. Returns the
+/// new generation, or -1.
+@_cdecl("mp_clipboard_write_media")
+public func mpClipboardWriteMedia(
+    _ boardName: UnsafePointer<UInt8>?,
+    _ boardNameCount: Int,
+    _ bytes: UnsafePointer<UInt8>?,
+    _ count: Int,
+    _ isImage: Bool
+) -> Int {
+    autoreleasepool {
+        guard let board = pasteboard(boardName, boardNameCount), let bytes, count > 0 else { return -1 }
+        let items: [NSPasteboardItem]
+        if isImage {
+            let item = NSPasteboardItem()
+            item.setData(Data(bytes: bytes, count: count), forType: .png)
+            items = [item]
+        } else {
+            items = string(bytes, count).split(separator: "\n").map { path in
+                let item = NSPasteboardItem()
+                let url = URL(fileURLWithPath: String(path))
+                item.setString(url.absoluteString, forType: NSPasteboard.PasteboardType(fileURLMarker))
+                return item
+            }
+        }
+        items.first?.setString("", forType: NSPasteboard.PasteboardType(generatedMarker))
+        board.clearContents()
+        guard board.writeObjects(items) else { return -1 }
+        return board.changeCount
+    }
+}
+
+/// A PNG no larger than `maxEdge` on its long side, plus the original size.
+/// Uses ImageIO only, so it is safe off the main thread.
+@_cdecl("mp_image_preview")
+public func mpImagePreview(
+    _ bytes: UnsafePointer<UInt8>?,
+    _ count: Int,
+    _ maxEdge: Int,
+    _ outSize: UnsafeMutablePointer<UInt64>?,
+    _ out: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
+    _ outCount: UnsafeMutablePointer<Int>?
+) -> Bool {
+    autoreleasepool {
+        guard let bytes, let outSize else { return false }
+        let data = Data(bytes: bytes, count: count)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+              width > 0, height > 0, width <= 200_000_000 / height
+        else { return false }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+        ] as CFDictionary
+        guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
+              let png = NSBitmapImageRep(cgImage: small).representation(using: .png, properties: [:])
+        else { return false }
+        outSize[0] = UInt64(width)
+        outSize[1] = UInt64(height)
+        return returnBytes(png, out, outCount)
     }
 }
 

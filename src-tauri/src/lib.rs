@@ -34,6 +34,7 @@ mod live;
 mod llm;
 mod local_llm;
 mod logging;
+mod media;
 mod meeting;
 mod meeting_detect;
 mod mic_permission;
@@ -529,6 +530,10 @@ pub fn run() {
             pockets::tag_clipboard_entries,
             pockets::get_clipboard_text,
             pockets::use_clipboard_entry,
+            pockets::get_clipboard_image,
+            pockets::ocr_clipboard_entry,
+            pockets::quick_look_clipboard_entry,
+            popup::set_keep_images,
             pockets::get_pocket_shortcut,
             pockets::set_pocket_shortcut,
             compare::get_compare_settings,

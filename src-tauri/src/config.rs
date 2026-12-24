@@ -234,6 +234,10 @@ pub struct AppConfig {
     #[serde(default = "crate::pockets::default_retention_days")]
     pub clipboard_retention_days: u32,
     /// The floating clipboard popup's shortcut: on by default, ⌥V.
+    /// Keep copied pictures in history. Off by default: they can't be
+    /// checked for secrets.
+    #[serde(default)]
+    pub keep_images: bool,
     #[serde(default = "default_true")]
     pub popup_enabled: bool,
     #[serde(default)]
@@ -337,6 +341,7 @@ impl Default for AppConfig {
             clipboard_history_enabled: false,
             clipboard_retention_days: crate::pockets::default_retention_days(),
             pocket_shortcut: None,
+            keep_images: false,
             popup_enabled: true,
             popup_shortcut: None,
             ocr_max_edge: crate::ocr::DEFAULT_MAX_EDGE,

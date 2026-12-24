@@ -67,6 +67,17 @@ test.describe("clipboard popup", () => {
     expect((await calls(page, "use_clipboard_entry"))[0]).toMatchObject({ transform: "flatten" });
   });
 
+  test("⌘O reads an image clip, which has no text transforms", async ({ page }) => {
+    await open(page, "popup", {
+      clips: [{ id: "shot", created_ms: 1, preview: "Image 800×600 · abc", source: null, pinned: false, sensitive: false, tags: ["Image"], text: "Image 800×600 · abc" }],
+    });
+    await expect(page.getByRole("img", { name: "Image 800×600" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Pretty-print JSON" })).toHaveCount(0);
+    await page.keyboard.press("Meta+o");
+    await expect(page.getByRole("status")).toHaveText("Text added to history");
+    expect((await calls(page, "ocr_clipboard_entry"))[0]).toEqual({ id: "shot", keep: true });
+  });
+
   test("a locked history shows nothing until unlocked", async ({ page }) => {
     await open(page, "popup", { historyLock: true });
     await expect(page.getByTestId("history-locked")).toBeVisible();

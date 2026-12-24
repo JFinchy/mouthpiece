@@ -221,7 +221,7 @@ function OcrSection() {
 }
 
 function PopupOptions() {
-  const [settings, setSettings] = useState<{ enabled: boolean; shortcut: ShortcutConfig; shortcut_error: string | null } | null>(null);
+  const [settings, setSettings] = useState<{ enabled: boolean; keep_images: boolean; shortcut: ShortcutConfig; shortcut_error: string | null } | null>(null);
   const refresh = useCallback(() => {
     invoke<NonNullable<typeof settings>>("get_popup_settings")
       .then(setSettings)
@@ -255,6 +255,19 @@ function PopupOptions() {
           onChange={refresh}
         />
       )}
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          className="checkbox checkbox-xs"
+          checked={settings.keep_images}
+          onChange={(event) =>
+            invoke("set_keep_images", { enabled: event.target.checked })
+              .catch((err) => notifyError("set_keep_images", err))
+              .finally(refresh)
+          }
+        />
+        <span>Keep copied images in history. They're stored unencrypted and not checked for passwords.</span>
+      </label>
       <button className="btn btn-xs" onClick={() => invoke("show_popup").catch((err) => notifyError("show_popup", err))}>
         Open popup
       </button>
