@@ -77,7 +77,7 @@ export default function PopupView() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [tab, setTab] = useState<"preview" | "pocket">("preview");
   const [text, setText] = useState<{ id: string; value: string } | null>(null);
-  const [transformed, setTransformed] = useState<{ transform: Transform; value: string } | null>(null);
+  const [transformed, setTransformed] = useState<{ id: string; transform: Transform; value: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [picture, setPicture] = useState<{ id: string; url: string } | null>(null);
   const anchor = useRef(0);
@@ -136,6 +136,7 @@ export default function PopupView() {
       setSelected(new Set());
       setBulkOpen(false);
       setTab("preview");
+      setTransformed(null);
       setActiveId(null);
       setMessage(null);
       search.current?.focus();
@@ -157,6 +158,8 @@ export default function PopupView() {
   const pocket = clips.filter((clip) => clip.pinned);
   const activeTextId = active && !active.sensitive ? active.id : null;
   const fullText = text && text.id === activeTextId ? text.value : null;
+  // A transform that arrives late never shows on, or pastes, another clip.
+  const shown = transformed && transformed.id === active?.id ? transformed : null;
 
   useEffect(() => {
     setTransformed(null);
@@ -254,7 +257,7 @@ export default function PopupView() {
   function escape() {
     if (bulkOpen) setBulkOpen(false);
     else if (selected.size) setSelected(new Set());
-    else if (transformed) setTransformed(null);
+    else if (shown) setTransformed(null);
     else if (query) setQuery("");
     else run(() => invoke("hide_popup"));
   }
@@ -272,7 +275,8 @@ export default function PopupView() {
       const command = event.metaKey;
       if (command && /^[1-9]$/.test(event.key)) {
         event.preventDefault();
-        use(visible[Number(event.key) - 1] ?? null, true);
+        const clip = visible[Number(event.key) - 1] ?? null;
+        use(clip, true, clip?.id === active?.id ? shown?.transform : null);
       } else if (command && event.key.toLowerCase() === "d") {
         event.preventDefault();
         toggleDensity();
@@ -298,8 +302,10 @@ export default function PopupView() {
         if (next) setActiveId(next.id);
       } else if (event.key === "Enter" && target.tagName !== "BUTTON") {
         event.preventDefault();
-        // Shift pastes without terminal colour codes.
-        use(active, true, event.shiftKey ? "strip_ansi" : null);
+        // What the preview shows is what pastes. Shift also drops terminal
+        // colour codes from text.
+        const plain = event.shiftKey && active?.kind !== "Image" && active?.kind !== "File";
+        use(active, true, shown?.transform ?? (plain ? "strip_ansi" : null));
       } else if (event.key === " " && !query && target.tagName !== "BUTTON") {
         event.preventDefault();
         togglePocket(active);
@@ -459,7 +465,7 @@ export default function PopupView() {
               ) : (
                 <>
                   <p className="mb-1 flex justify-between text-xs opacity-60">
-                    <span>{active.kind}{transformed ? " · transformed" : ""}</span>
+                    <span>{active.kind}{shown ? " · transformed" : ""}</span>
                     <span>{active.source?.app_name}</span>
                   </p>
                   {active.kind === "Image" ? (
@@ -467,13 +473,13 @@ export default function PopupView() {
                       <img src={picture.url} alt={active.preview} className="max-h-56 w-full rounded-md bg-base-100 object-contain" />
                     )
                   ) : (
-                  <pre data-testid="clip-text" className={`max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-2 text-xs ${MONO.has(active.kind) || transformed ? "font-mono" : "font-sans"}`}>
-                    {transformed?.value ?? fullText ?? active.preview}
+                  <pre data-testid="clip-text" className={`max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-2 text-xs ${MONO.has(active.kind) || shown ? "font-mono" : "font-sans"}`}>
+                    {shown?.value ?? fullText ?? active.preview}
                   </pre>
                   )}
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <button className="btn btn-primary btn-xs" onClick={() => use(active, true, transformed?.transform)}>Paste</button>
-                    <button className="btn btn-xs" onClick={() => use(active, false, transformed?.transform)}>Copy</button>
+                    <button className="btn btn-primary btn-xs" onClick={() => use(active, true, shown?.transform)}>Paste</button>
+                    <button className="btn btn-xs" onClick={() => use(active, false, shown?.transform)}>Copy</button>
                     <button className="btn btn-xs" onClick={() => togglePocket(active)}>{active.pinned ? "Remove from Pocket" : "Add to Pocket"}</button>
                     <button className="btn btn-ghost btn-xs ml-auto" onClick={() => run(async () => {
                       await invoke("delete_clipboard_entry", { id: active.id });
@@ -513,11 +519,11 @@ export default function PopupView() {
                     {TRANSFORMS.map(({ id, label }) => (
                       <button
                         key={id}
-                        className={`btn btn-xs justify-start ${transformed?.transform === id ? "btn-primary" : ""}`}
+                        className={`btn btn-xs justify-start ${shown?.transform === id ? "btn-primary" : ""}`}
                         onClick={() => run(async () => {
-                          if (transformed?.transform === id) return setTransformed(null);
+                          if (shown?.transform === id) return setTransformed(null);
                           const value = await invoke<string>("get_clipboard_text", { id: active.id, transform: id });
-                          setTransformed({ transform: id, value });
+                          setTransformed({ id: active.id, transform: id, value });
                         })}
                       >
                         {label}

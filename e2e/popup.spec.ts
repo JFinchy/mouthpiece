@@ -78,6 +78,19 @@ test.describe("clipboard popup", () => {
     expect((await calls(page, "ocr_clipboard_entry"))[0]).toEqual({ id: "shot", keep: true });
   });
 
+  test("Return pastes what the preview shows", async ({ page }) => {
+    await open(page, "popup");
+    await code(page).click();
+    await page.getByRole("button", { name: "Flatten to one line" }).click();
+    await expect(page.getByRole("complementary")).toContainText("transformed");
+    await page.getByRole("textbox", { name: "Search clips" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Meta+3");
+    const used = await calls(page, "use_clipboard_entry");
+    expect(used).toHaveLength(2);
+    for (const call of used) expect(call).toMatchObject({ id: "clip-code", transform: "flatten" });
+  });
+
   test("a locked history shows nothing until unlocked", async ({ page }) => {
     await open(page, "popup", { historyLock: true });
     await expect(page.getByTestId("history-locked")).toBeVisible();

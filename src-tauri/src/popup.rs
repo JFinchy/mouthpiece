@@ -28,6 +28,8 @@ pub struct PopupState {
     /// The registered chord; `None` when switched off or it failed.
     active: Mutex<Option<ShortcutConfig>>,
     error: Mutex<Option<String>>,
+    /// The app that was in front when the popup opened.
+    target: Mutex<Option<i32>>,
 }
 
 impl PopupState {
@@ -100,6 +102,14 @@ mod panel {
             // Above full-screen apps' own content.
             ns_window.setLevel(objc2_app_kit::NSStatusWindowLevel);
             ns_window.setHidesOnDeactivate(false);
+            // Setting the style mask after creation doesn't tell the window
+            // server, so a click would still activate this app. AppKit has no
+            // public call for that.
+            let selector = objc2::sel!(_setPreventsActivation:);
+            let responds: bool = objc2::msg_send![ns_window, respondsToSelector: selector];
+            if responds {
+                let _: () = objc2::msg_send![ns_window, _setPreventsActivation: true];
+            }
         }
         Ok(())
     }
@@ -135,12 +145,45 @@ fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     Ok(window)
 }
 
+#[cfg(target_os = "macos")]
+fn frontmost_other_app() -> Option<i32> {
+    let pid = objc2_app_kit::NSWorkspace::sharedWorkspace()
+        .frontmostApplication()?
+        .processIdentifier();
+    (pid != std::process::id() as i32).then_some(pid)
+}
+
+/// Should this app have become active anyway, hands the keyboard back.
+#[cfg(target_os = "macos")]
+fn reactivate_target(app: &AppHandle) {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+    let Some(pid) = *app.state::<PopupState>().target.lock().unwrap() else {
+        return;
+    };
+    if !NSRunningApplication::currentApplication().isActive() {
+        return;
+    }
+    if let Some(target) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
+        target.activateWithOptions(NSApplicationActivationOptions::empty());
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn frontmost_other_app() -> Option<i32> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn reactivate_target(_app: &AppHandle) {}
+
 fn show_now(app: &AppHandle) {
+    // Read before building: creating a webview can activate this app.
+    *app.state::<PopupState>().target.lock().unwrap() = frontmost_other_app();
     match build(app) {
         Ok(window) => {
             let _ = window.center();
+            // This makes the panel key. `set_focus` would activate the app.
             let _ = window.show();
-            let _ = window.set_focus();
             let _ = window.emit("popup-shown", ());
         }
         Err(err) => crate::screen_ocr::notice(app, err, true),
@@ -188,6 +231,7 @@ pub fn paste_into_front_app(app: &AppHandle, text: &str) -> Result<(), String> {
 
 fn hide_and_wait(app: &AppHandle) {
     hide_popup(app.clone());
+    reactivate_target(app);
     std::thread::sleep(std::time::Duration::from_millis(80));
 }
 
