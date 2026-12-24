@@ -24,7 +24,6 @@ pub fn is_secret(text: &str) -> bool {
             r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}",
             r"\bgithub_pat_[A-Za-z0-9_]{20,}",
             r"\bglpat-[A-Za-z0-9_-]{20,}",
-            r"\b(?:AKIA|ASIA)[0-9A-Z]{16}",
             r"\bAIza[0-9A-Za-z_-]{35}",
             r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}",
             r"\bwhsec_[A-Za-z0-9]{24,}",
@@ -39,10 +38,12 @@ pub fn is_secret(text: &str) -> bool {
             r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}",
         ])
     });
-    // `sk-` keys always carry digits; CSS class names like
-    // `sk-spinner-circle-container` don't.
+    // `sk-` and AWS keys carry digits; `sk-spinner-circle-container` and
+    // `ASIAPACIFICSOUTHEAST` don't.
     static SK: OnceLock<Regex> = OnceLock::new();
-    let sk = SK.get_or_init(|| Regex::new(r"\bsk-[A-Za-z0-9_-]{20,}").unwrap());
+    let sk = SK.get_or_init(|| {
+        Regex::new(r"\bsk-[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b").unwrap()
+    });
     rules.iter().any(|rule| rule.is_match(text))
         || sk
             .find_iter(text)
@@ -107,6 +108,10 @@ fn names_a_secret(name: &str) -> bool {
         "enabled",
         "timeout",
     ];
+    // `next_page_token` is a cursor.
+    if words.iter().any(|w| w == "page") {
+        return false;
+    }
     if words
         .last()
         .is_some_and(|last| ABOUT.contains(&last.as_str()))
@@ -144,8 +149,9 @@ fn names_a_secret(name: &str) -> bool {
 /// Whether what sits where a secret would go could be one, rather than a
 /// variable, a template, a type or a placeholder.
 fn literal(value: &str) -> bool {
-    let value = value.trim_matches(|c| c == '"' || c == '\'');
-    if value.chars().count() < 4 || value.starts_with(['$', '<', '{', '%', '-']) {
+    let value = value.trim_matches(['"', '\'']);
+    let value = value.trim_end_matches([';', ',', '&', '"', '\'']);
+    if value.chars().count() < 4 {
         return false;
     }
     let lower = value.to_ascii_lowercase();
@@ -164,19 +170,37 @@ fn literal(value: &str) -> bool {
         "token",
         "secret",
         "secretstr",
+        "await",
+        "yield",
+        "match",
+        "typeof",
+        "changeme",
+        "required",
+        "include",
     ];
     if NOT_VALUES.contains(&lower.as_str())
         || lower.starts_with("your-")
         || lower.starts_with("your_")
+        || lower.ends_with("-secret")
         || lower.chars().all(|c| matches!(c, '*' | 'x' | '.' | '•'))
     {
         return false;
     }
-    // Calls, generics and property access: `get("x")`, `Option<String>`,
-    // `response.data.token`.
+    // Variables and templates (`$TOKEN`, `${{ x }}`, `<token>`, `%VAR%`),
+    // flags, calls, indexing, generics and property access. Each has to look
+    // like code as a whole: passwords contain these characters too.
     static CODE: OnceLock<Regex> = OnceLock::new();
     let code = CODE.get_or_init(|| {
-        Regex::new(r"\(|^[A-Za-z_]+<|^[a-z_]\w*(\.[A-Za-z_]\w*)+$|^process\.env").unwrap()
+        Regex::new(concat!(
+            r"^(?:\$[({]|\$[A-Z_][A-Z0-9_]*$|\$[a-z_]+$|\$env:|<[^>]*>?$|\{\{|\{[^}]*\}$",
+            r"|%[A-Za-z_]+%$|--[a-z])",
+            r#"|^[A-Za-z_][\w.]*\((?:$|["')\[{]|[A-Za-z_$][\w.]*(?:$|[),(.]))"#,
+            r"|^[A-Za-z_][\w.]*\[",
+            r"|^[A-Za-z_]+<",
+            r"|^[a-z_][A-Za-z_]*(?:\.[A-Za-z_]+)+$",
+            r"|^(?:process\.env|import\.meta|this\.|self\.)",
+        ))
+        .unwrap()
     });
     // `passwordInput`, `tokenValue`: a variable named after what it holds.
     let variable = value.chars().all(|c| c.is_ascii_alphabetic() || c == '_')
@@ -187,13 +211,15 @@ fn literal(value: &str) -> bool {
 }
 
 /// `name = value`, `name: value`, `"name": "value"`, `define('name', 'value')`.
+/// Every part has a length limit and nothing captures the rest of a line, so
+/// the work stays proportional to the text.
 fn assigned(text: &str) -> bool {
     static RULE: OnceLock<Regex> = OnceLock::new();
     let rule = RULE.get_or_init(|| {
         Regex::new(concat!(
-            r#"(?P<name>[A-Za-z_][A-Za-z0-9_.-]*)(?P<quote>["']?)[ \t]*"#,
-            r#"(?P<sep>=>|:=|=|:|,)[ \t]*"#,
-            r#"(?P<value>"[^"\n]*"|'[^'\n]*'|[^\s;,&]+)(?P<rest>[^\n]*)"#,
+            r#"(?P<name>[A-Za-z_][A-Za-z0-9_.-]{0,127})(?P<quote>["']?)[ \t]{0,16}"#,
+            r#"(?P<sep>=>|:=|=|:|,)[ \t]{0,16}"#,
+            r#"(?P<value>"[^"\n]{0,256}"|'[^'\n]{0,256}'|[^\s]{1,256})"#,
         ))
         .unwrap()
     });
@@ -201,7 +227,7 @@ fn assigned(text: &str) -> bool {
     // (`Uid=sa;Pwd=…`), so search again from just after each name.
     let mut from = 0;
     while let Some(found) = rule.captures_at(text, from) {
-        if assignment_is_secret(&found) {
+        if assignment_is_secret(text, &found) {
             return true;
         }
         from = found.name("name").map_or(text.len(), |m| m.end());
@@ -209,19 +235,40 @@ fn assigned(text: &str) -> bool {
     false
 }
 
-fn assignment_is_secret(found: &Captures) -> bool {
+fn assignment_is_secret(text: &str, found: &Captures) -> bool {
+    let name = &found["name"];
     let value = &found["value"];
-    if !names_a_secret(&found["name"]) || !literal(value) {
+    if !names_a_secret(name) || !literal(value) {
         return false;
     }
     let quoted = value.starts_with(['"', '\'']);
     match &found["sep"] {
         // Only `'name', 'value'` pairs, not any list of words.
         "," => quoted && !found["quote"].is_empty(),
-        // Unquoted after a colon, a value ends its line; otherwise it's prose
-        // ("the secret: practice daily").
+        // Unquoted after a colon, a value has to end its line, or be followed
+        // by a comment or a closing quote; otherwise it's prose ("the secret:
+        // practice daily"). A line that opens with `password:` is not prose.
         ":" if !quoted && found["quote"].is_empty() => {
-            matches!(found["rest"].trim(), "" | ",")
+            let end = found.name("value").map_or(text.len(), |m| m.end());
+            let after = text[end..].trim_start_matches([' ', '\t']);
+            let ends = after.is_empty()
+                || after.starts_with(['\n', '\r', '#', ','])
+                || after.starts_with("//")
+                || value.ends_with(['"', '\'', ',']);
+            let opens_line = || {
+                let start = found.name("name").map_or(0, |m| m.start());
+                text[..start]
+                    .chars()
+                    .rev()
+                    .take_while(|c| *c != '\n')
+                    .all(|c| c.is_whitespace() || c == '-')
+            };
+            let password = || {
+                words(name)
+                    .iter()
+                    .any(|w| matches!(w.as_str(), "password" | "passwd" | "passphrase"))
+            };
+            ends || (password() && opens_line())
         }
         _ => true,
     }
@@ -229,8 +276,10 @@ fn assignment_is_secret(found: &Captures) -> bool {
 
 fn in_url(text: &str) -> bool {
     static RULE: OnceLock<Regex> = OnceLock::new();
-    let rule =
-        RULE.get_or_init(|| Regex::new(r"\b[a-z][a-z0-9+.-]*://[^/\s:@]*:([^\s@]+)@").unwrap());
+    // The password runs to the last `@`, as it may contain one itself.
+    let rule = RULE.get_or_init(|| {
+        Regex::new(r"\b[a-z][a-z0-9+.-]{0,31}://[^/\s:@]{0,128}:([^\s]{1,256})@").unwrap()
+    });
     rule.captures_iter(text).any(|found| {
         let password = &found[1];
         // `localhost:3000/@scope` is a port and a path.
@@ -248,9 +297,9 @@ fn in_command(text: &str) -> bool {
     let rules = RULES.get_or_init(|| {
         compile(&[
             r"(?:^|\s)--(?:password|passwd|token|api-?key|secret|client-secret|access-token)(?:=|[ \t]+)(\S+)",
-            r"\bmysql(?:dump|admin)?\b[^\n]*\s-p([^\s]+)",
-            r"\bcurl\b[^\n]*\s(?:-u|--user)[ \t]+['\x22]?[^\s:'\x22]+:([^\s'\x22]+)",
-            r"\b(?:docker[ \t]+login|sshpass)\b[^\n]*\s-p[ \t]*(\S+)",
+            r"\b(?:mysql|mariadb)(?:dump|admin)?\b[^\n]*\s-p([^\s]+)",
+            r"\bcurl\b[^\n]*\s(?:-u|--user)[ \t=]*['\x22]?[^\s:'\x22]+:([^\s'\x22]+)",
+            r"\b(?:docker[ \t]+login|sshpass)\b[^\n&|;]*\s-p[ \t]*(\S+)",
             r"\bredis-cli\b[^\n]*\s-a[ \t]+(\S+)",
             r"\bmachine[ \t]+\S+\s+login[ \t]+\S+\s+password[ \t]+(\S+)",
         ])
@@ -337,6 +386,24 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
+        secrets.extend(
+            [
+                "password: hunter2 # prod",
+                "password: correct horse battery",
+                "curl -H 'x-api-key: abc123abc123' https://a",
+                "password=Summer(2024)!",
+                "SECRET_KEY=django-insecure-a8(f3k)9d",
+                "password=$ecretPass1",
+                "password=p;ssw0rd",
+                "password=abc&user=x",
+                "api_key=abc123.def456.ghi789",
+                "postgres://user:pa@ss1234@host/db",
+                "curl -uadmin:canary-value https://a",
+                "curl --user=admin:canary-value https://a",
+                "mariadb -u root -pcanary99",
+            ]
+            .map(String::from),
+        );
         secrets.push("https://hooks.slack.com/services/T000/B000/canaryvalue".into());
         for (prefix, length) in [
             ("ghp_", 36),
@@ -401,8 +468,39 @@ mod tests {
             "curl -u \"$USER:$PASS\" https://example.com",
             "git commit -m \"rotate the token\"",
             "primary_key = id_column",
+            "const token = await auth.getToken();",
+            "token = tokens[i]",
+            "const token = new TokenStream(input);",
+            "ASIAPACIFICSOUTHEAST",
+            "secret: my-tls-secret",
+            "\"next_page_token\": \"abc123\"",
+            "API_KEY=changeme",
+            "Password: required",
+            "credential: include",
+            "docker login -u me && docker run -p 8080:80 x",
         ] {
             assert!(!likely_secret(ordinary), "false positive: {ordinary}");
+        }
+    }
+
+    #[test]
+    fn long_single_lines_stay_fast() {
+        for unit in [
+            "{\"a\":1,",
+            "a=b ",
+            "name,",
+            "x=",
+            "a://b:",
+            "token: ab ",
+            "password=",
+            "mysql ",
+            "curl -u ",
+        ] {
+            let text = unit.repeat(64 * 1024 / unit.len());
+            let start = std::time::Instant::now();
+            likely_secret(&text);
+            let taken = start.elapsed();
+            assert!(taken.as_secs() < 8, "{unit:?} took {taken:?}");
         }
     }
 
