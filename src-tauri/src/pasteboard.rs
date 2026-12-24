@@ -67,6 +67,21 @@ mod ffi {
             out: *mut *mut u8,
             out_count: *mut usize,
         ) -> i32;
+        pub fn mp_clipboard_write_media(
+            board_name: *const u8,
+            board_name_count: usize,
+            bytes: *const u8,
+            count: usize,
+            is_image: bool,
+        ) -> i64;
+        pub fn mp_image_preview(
+            bytes: *const u8,
+            count: usize,
+            max_edge: usize,
+            out_size: *mut u64,
+            out: *mut *mut u8,
+            out_count: *mut usize,
+        ) -> bool;
         pub fn mp_clipboard_is_main_thread() -> bool;
         pub fn mp_clipboard_free(pointer: *mut u8);
     }
@@ -261,6 +276,8 @@ pub enum SnapshotStatus {
     Excluded,
     Unstable,
     Ambiguous,
+    /// One or more copied files.
+    Files,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -271,6 +288,8 @@ pub struct Snapshot {
     pub text: Option<String>,
     pub declared_source: Option<String>,
     pub remote: bool,
+    #[serde(default)]
+    pub files: Option<Vec<String>>,
 }
 
 impl Snapshot {
@@ -398,6 +417,79 @@ pub fn write_generated_text(text: &str, source: Option<&str>) -> Result<i64, Str
     )
 }
 
+/// For text that looks like a password or token: other clipboard tools are
+/// asked not to keep it.
+pub fn write_concealed_text(text: &str) -> Result<i64, String> {
+    write_text_with_options(
+        None,
+        text.to_string(),
+        true,
+        true,
+        Some(GENERATED_SOURCE.to_string()),
+    )
+}
+
+/// Copies files (newline-separated paths) or PNG bytes.
+pub fn write_media(bytes: Vec<u8>, is_image: bool) -> Result<(), String> {
+    write_media_to(None, bytes, is_image).map(|_| ())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn write_media_to(board: Option<String>, bytes: Vec<u8>, is_image: bool) -> Result<i64, String> {
+    let track = should_track_generation(true, &board);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let generation = on_native_cancellable(
+        move || {
+            let (pointer, count) = board
+                .as_ref()
+                .map_or((std::ptr::null(), 0), |name| (name.as_ptr(), name.len()));
+            // SAFETY: the slices outlive this synchronous call.
+            let generation = unsafe {
+                ffi::mp_clipboard_write_media(pointer, count, bytes.as_ptr(), bytes.len(), is_image)
+            };
+            if track && generation >= 0 {
+                remember_generation(generation);
+            }
+            generation
+        },
+        Some(cancel),
+    )?;
+    if generation < 0 {
+        return Err("The native clipboard write failed.".to_string());
+    }
+    Ok(generation)
+}
+
+/// A bounded PNG preview and the original's width and height. Call from a
+/// worker thread; ImageIO needs no main-thread hop.
+#[cfg(target_os = "macos")]
+pub fn image_preview(bytes: &[u8], max_edge: u32) -> Result<(Vec<u8>, u64, u64), String> {
+    let mut size = [0u64; 2];
+    let mut pointer = std::ptr::null_mut();
+    let mut count = 0;
+    // SAFETY: `size` holds the two values written; the buffer is owned below.
+    let ok = unsafe {
+        ffi::mp_image_preview(
+            bytes.as_ptr(),
+            bytes.len(),
+            max_edge as usize,
+            size.as_mut_ptr(),
+            &mut pointer,
+            &mut count,
+        )
+    };
+    let buffer = NativeBuffer::new(pointer, count);
+    if !ok {
+        return Err("Couldn't decode the image.".to_string());
+    }
+    Ok((buffer.to_vec(), size[0], size[1]))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn image_preview(_bytes: &[u8], _max_edge: u32) -> Result<(Vec<u8>, u64, u64), String> {
+    Err("Clipboard history needs macOS.".to_string())
+}
+
 pub fn read_image_bytes() -> Result<Vec<u8>, String> {
     read_image_for(None)
 }
@@ -428,7 +520,8 @@ fn read_image_for(board: Option<String>) -> Result<Vec<u8>, String> {
                         .to_string(),
                 ),
                 5 => Err(
-                    "That image is too large to read (24 megapixels / 40 MiB maximum).".to_string(),
+                    "That image is too large to read (200 megapixels / 100 MiB maximum)."
+                        .to_string(),
                 ),
                 _ => Err("Couldn't decode the clipboard image.".to_string()),
             }
@@ -530,5 +623,27 @@ mod tests {
         let concealed = snapshot_for(Some(concealed_board), true, false).unwrap();
         assert_eq!(concealed.status, SnapshotStatus::Excluded);
         assert_eq!(concealed.text, None);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn files_and_images_round_trip_on_a_private_board() {
+        let board = Some(format!("dev.mouthpiece.test.{}", uuid::Uuid::new_v4()));
+        write_media_to(board.clone(), b"/tmp/a b.txt\n/tmp/c.txt".to_vec(), false).unwrap();
+        let snapshot = snapshot_for(board.clone(), true, false).unwrap();
+        assert_eq!(snapshot.status, SnapshotStatus::Files);
+        assert_eq!(snapshot.files.unwrap(), ["/tmp/a b.txt", "/tmp/c.txt"]);
+
+        // A 1x1 PNG.
+        let png = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWQNWwAAAABJRU5ErkJggg==",
+        )
+        .unwrap();
+        let (preview, width, height) = image_preview(&png, 640).unwrap();
+        assert_eq!((width, height), (1, 1));
+        assert!(preview.starts_with(b"\x89PNG"));
+        write_media_to(board.clone(), png.clone(), true).unwrap();
+        assert_eq!(read_image_for(board).unwrap(), png);
     }
 }

@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["widget", "settings"],
+  "windows": ["widget", "settings", "popup", "toast"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

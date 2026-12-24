@@ -1,0 +1,1957 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mouthpiece — Clipboard, OCR, Pockets &amp; Voice Edit Prototype</title>
+  <style>
+    :root {
+      --bg-root: #141518;
+      --bg-panel: #17191e;
+      --bg-card: #1b1d22;
+      --bg-card-hover: #21242b;
+      --bg-card-selected: #252932;
+      --bg-input: #111216;
+      --border: #282b33;
+      --border-strong: #373c48;
+      --text-primary: #f1f3f7;
+      --text-secondary: #9da4b4;
+      --text-muted: #687082;
+      --amber: #f5a623;
+      --amber-soft: rgba(245, 166, 35, 0.14);
+      --amber-border: rgba(245, 166, 35, 0.38);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --blue: #3b82f6;
+      --blue-soft: rgba(59, 130, 246, 0.14);
+      --violet: #8b5cf6;
+      --violet-soft: rgba(139, 92, 246, 0.15);
+      --violet-border: rgba(139, 92, 246, 0.38);
+      --rose: #f43f5e;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --shadow-panel: 0 32px 90px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-root);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button, input, select, textarea { font-family: inherit; color: inherit; }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #2c303a; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3c4252; }
+
+    /* ============================================================
+       TOP PROTOTYPE BAR + SIMULATION STRIP
+    ============================================================ */
+    .proto-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 120;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 16px;
+      background: rgba(20, 21, 24, 0.94);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-group { display: flex; align-items: center; gap: 9px; }
+    .brand-logo {
+      width: 24px; height: 24px; border-radius: 6px;
+      background: linear-gradient(135deg, #f5a623, #d9820b);
+      color: #141518; font-weight: 800; font-size: 13px;
+      display: grid; place-items: center;
+      box-shadow: 0 2px 10px rgba(245, 166, 35, 0.35);
+    }
+    .brand-title { font-weight: 650; font-size: 13.5px; letter-spacing: -0.01em; }
+    .brand-pill {
+      font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+      background: var(--bg-card); border: 1px solid var(--border); color: var(--text-secondary);
+    }
+
+    .view-switch {
+      display: inline-flex; background: var(--bg-card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 3px; gap: 3px;
+    }
+    .view-btn {
+      border: none; background: transparent; color: var(--text-secondary);
+      padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 550;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.14s ease;
+    }
+    .view-btn:hover { color: var(--text-primary); }
+    .view-btn.active {
+      background: var(--amber); color: #141518; font-weight: 650;
+      box-shadow: 0 1px 6px rgba(245, 166, 35, 0.3);
+    }
+
+    .sim-strip {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+    }
+    .sim-btn {
+      border: 1px solid var(--border-strong); background: var(--bg-card);
+      color: var(--text-primary); padding: 5px 10px; border-radius: 7px;
+      font-size: 11.5px; font-weight: 550; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; transition: all 0.14s ease;
+    }
+    .sim-btn:hover { background: var(--bg-card-hover); border-color: var(--amber-border); transform: translateY(-1px); }
+    .sim-btn.ai { border-color: var(--violet-border); background: rgba(139, 92, 246, 0.11); }
+    .sim-btn.ocr { border-color: rgba(59, 130, 246, 0.36); background: rgba(59, 130, 246, 0.11); }
+
+    .kbd {
+      font-family: var(--font-mono); font-size: 10px; padding: 1px 5px;
+      border-radius: 4px; background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12); color: var(--text-secondary);
+    }
+    .view-btn.active .kbd {
+      background: rgba(20, 21, 24, 0.18); border-color: rgba(20, 21, 24, 0.25); color: #141518;
+    }
+
+    /* ============================================================
+       STAGE & SUBTLE DESKTOP BACKDROP
+    ============================================================ */
+    .stage {
+      position: relative;
+      min-height: calc(100vh - 51px);
+      padding: 20px 16px 32px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .desktop-backdrop {
+      position: fixed;
+      inset: 51px 0 0 0;
+      z-index: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 18% 22%, rgba(245, 166, 35, 0.06), transparent 42%),
+        radial-gradient(circle at 82% 76%, rgba(139, 92, 246, 0.06), transparent 44%),
+        #0f1013;
+      transition: opacity 0.2s ease;
+    }
+    .desktop-backdrop.hidden { opacity: 0; }
+    .ghost-code {
+      position: absolute; inset: 22px 32px;
+      font-family: var(--font-mono); font-size: 12px; line-height: 1.8;
+      color: rgba(157, 164, 180, 0.1); white-space: pre; user-select: none; filter: blur(0.6px);
+    }
+
+    /* ============================================================
+       FLOATING MACOS NSPANEL POPUP
+    ============================================================ */
+    .popup-panel {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      max-width: 1180px;
+      background: rgba(23, 25, 30, 0.96);
+      backdrop-filter: blur(22px);
+      border: 1px solid var(--border-strong);
+      border-radius: 15px;
+      box-shadow: var(--shadow-panel);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Panel Header */
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      background: rgba(20, 21, 24, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-logo-wrap {
+      display: flex; align-items: center; gap: 7px; margin-right: 4px;
+    }
+    .mac-dots { display: flex; gap: 5px; margin-right: 4px; }
+    .mac-dot { width: 9px; height: 9px; border-radius: 50%; background: #30343f; }
+
+    .search-wrap {
+      position: relative; flex: 1 1 240px; display: flex; align-items: center;
+    }
+    .search-icon {
+      position: absolute; left: 10px; color: var(--text-muted); pointer-events: none; font-size: 13px;
+    }
+    .search-input {
+      width: 100%; background: var(--bg-input); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 28px 7px 30px; font-size: 12.5px;
+      color: var(--text-primary); outline: none;
+    }
+    .search-input:focus { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(245, 166, 35, 0.15); }
+    .search-clear {
+      position: absolute; right: 7px; border: none; background: transparent;
+      color: var(--text-muted); cursor: pointer; font-size: 14px; display: none;
+    }
+    .search-clear.visible { display: block; }
+
+    .filter-select {
+      background: var(--bg-input); border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px 9px; font-size: 12px; font-weight: 550; color: var(--text-primary);
+      outline: none; cursor: pointer;
+    }
+    .filter-select:focus { border-color: var(--amber); }
+
+    .density-toggle {
+      display: inline-flex; background: var(--bg-input); border: 1px solid var(--border);
+      border-radius: 7px; padding: 2px; gap: 2px;
+    }
+    .density-btn {
+      border: none; background: transparent; color: var(--text-secondary);
+      padding: 4px 8px; border-radius: 5px; font-size: 11.5px; font-weight: 550;
+      cursor: pointer; transition: all 0.12s ease;
+    }
+    .density-btn.active {
+      background: var(--bg-card-selected); color: var(--amber);
+      box-shadow: inset 0 0 0 1px var(--amber-border);
+    }
+
+    .icon-btn {
+      border: 1px solid var(--border); background: var(--bg-card); color: var(--text-secondary);
+      padding: 5px 9px; border-radius: 7px; font-size: 11.5px; font-weight: 550;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+      transition: all 0.13s ease;
+    }
+    .icon-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+    .icon-btn.shield-on {
+      background: var(--blue-soft); border-color: rgba(59, 130, 246, 0.35); color: #93c5fd;
+    }
+
+    /* Main Split Body */
+    .panel-body {
+      display: grid;
+      grid-template-columns: minmax(0, 1.38fr) minmax(340px, 1fr);
+      height: 620px;
+    }
+    @media (max-width: 920px) {
+      .panel-body { grid-template-columns: 1fr; height: auto; }
+    }
+
+    /* ============================================================
+       LEFT PANE: CLIP LIST (COMFORTABLE + SLIM + MULTI-SELECT)
+    ============================================================ */
+    .list-pane {
+      position: relative;
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .list-subheader {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 12px; font-size: 11px; color: var(--text-muted);
+      background: rgba(20, 21, 24, 0.45); border-bottom: 1px solid var(--border);
+    }
+
+    .clip-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 10px 68px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .clip-list.slim-mode {
+      padding: 6px 8px 64px;
+      gap: 3px;
+    }
+
+    /* Comfortable Card */
+    .clip-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .clip-card:hover { background: var(--bg-card-hover); border-color: var(--border-strong); }
+    .clip-card.active {
+      background: var(--bg-card-selected);
+      border-color: var(--amber);
+      box-shadow: 0 0 0 1px rgba(245, 166, 35, 0.22);
+    }
+    .clip-card.checked-row {
+      background: rgba(245, 166, 35, 0.06);
+      border-color: var(--amber-border);
+    }
+    .clip-card.vault-card {
+      border-color: rgba(245, 166, 35, 0.28);
+      background: linear-gradient(180deg, rgba(245, 166, 35, 0.05), var(--bg-card));
+    }
+
+    .chk-box {
+      width: 15px; height: 15px; border-radius: 4px;
+      border: 1.5px solid var(--border-strong); background: var(--bg-input);
+      display: grid; place-items: center; font-size: 10px; color: #141518;
+      cursor: pointer; flex-shrink: 0; margin-top: 2px;
+      transition: all 0.1s ease;
+    }
+    .chk-box.checked { background: var(--amber); border-color: var(--amber); font-weight: 800; }
+
+    .card-body { flex: 1; min-width: 0; }
+    .card-top-row { display: flex; align-items: flex-start; gap: 10px; }
+
+    .card-text {
+      flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-primary);
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+      overflow: hidden; word-break: break-word;
+    }
+    .card-text.mono { font-family: var(--font-mono); font-size: 11.6px; color: #dde3f0; }
+
+    /* Inline Image Thumbnail in Comfortable Card */
+    .card-thumb {
+      width: 66px; height: 44px; border-radius: 6px; overflow: hidden;
+      border: 1px solid var(--border-strong); flex-shrink: 0; background: #0e1014;
+    }
+
+    /* Inline File Badge in Comfortable Card */
+    .file-card-row {
+      display: flex; align-items: center; gap: 10px;
+    }
+    .file-icon-badge {
+      width: 34px; height: 38px; border-radius: 6px; flex-shrink: 0;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-family: var(--font-mono); font-size: 9px; font-weight: 800;
+      border: 1px solid var(--border-strong);
+    }
+    .file-icon-badge.pdf { background: rgba(244, 63, 94, 0.15); color: #fda4af; border-color: rgba(244, 63, 94, 0.35); }
+    .file-icon-badge.yml { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.32); }
+
+    .card-meta-row {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+      margin-top: 6px; font-size: 11px; color: var(--text-muted);
+    }
+
+    .type-badge {
+      font-size: 9.8px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-strong); color: var(--text-secondary);
+    }
+    .type-badge.t-image { background: var(--blue-soft); border-color: rgba(59, 130, 246, 0.35); color: #93c5fd; }
+    .type-badge.t-file { background: rgba(245, 166, 35, 0.12); border-color: var(--amber-border); color: #fcd34d; }
+    .type-badge.t-ocr { background: var(--violet-soft); border-color: var(--violet-border); color: #d8b4fe; }
+    .type-badge.t-code, .type-badge.t-json, .type-badge.t-command {
+      background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.3); color: #6ee7b7;
+    }
+
+    .ocr-status-pill {
+      font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
+      background: rgba(16, 185, 129, 0.14); color: #6ee7b7;
+    }
+    .ocr-status-pill.pending {
+      background: rgba(245, 166, 35, 0.14); color: #fcd34d;
+    }
+
+    .tag-chip {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 10.5px; font-weight: 550; padding: 1px 6px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border-strong); color: #d4dae8;
+    }
+    .tag-chip.ai { background: var(--violet-soft); border-color: var(--violet-border); color: #d8b4fe; }
+    .tag-chip.secret { background: var(--amber-soft); border-color: var(--amber-border); color: #fcd34d; }
+
+    /* ============================================================
+       SLIM MODE ROW (32px dense single-line)
+    ============================================================ */
+    .slim-row {
+      height: 32px;
+      padding: 0 9px;
+      border-radius: 7px;
+      background: var(--bg-card);
+      border: 1px solid transparent;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      transition: background 0.1s ease, border-color 0.1s ease;
+    }
+    .slim-row:hover { background: var(--bg-card-hover); border-color: var(--border); }
+    .slim-row.active { background: var(--bg-card-selected); border-color: var(--amber); }
+    .slim-row.checked-row { background: rgba(245, 166, 35, 0.08); border-color: var(--amber-border); }
+
+    .slim-kbd {
+      font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);
+      width: 24px; text-align: center; flex-shrink: 0;
+    }
+    .slim-thumb {
+      width: 20px; height: 16px; border-radius: 3px; overflow: hidden;
+      border: 1px solid var(--border-strong); flex-shrink: 0; display: grid; place-items: center;
+      font-size: 11px; background: var(--bg-input);
+    }
+    .slim-text {
+      flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      font-size: 12px; color: var(--text-primary);
+    }
+    .slim-text.mono { font-family: var(--font-mono); font-size: 11.4px; }
+    .slim-meta {
+      font-size: 10.5px; color: var(--text-muted); white-space: nowrap; flex-shrink: 0;
+    }
+
+    /* ============================================================
+       BULK ACTION BAR & BULK TAG POPOVER
+    ============================================================ */
+    .bulk-bar {
+      position: absolute;
+      left: 12px; right: 12px; bottom: 10px;
+      z-index: 30;
+      background: #1f222b;
+      border: 1px solid var(--amber-border);
+      border-radius: 10px;
+      padding: 8px 11px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transform: translateY(120%);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.18s ease, opacity 0.18s ease;
+    }
+    .bulk-bar.visible {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .bulk-count {
+      font-size: 12px; font-weight: 700; color: var(--amber);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .bulk-btn {
+      border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--text-primary);
+      padding: 4px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; transition: all 0.12s ease;
+    }
+    .bulk-btn:hover { background: var(--bg-card-hover); border-color: var(--amber); }
+    .bulk-btn.primary { background: var(--amber); color: #141518; border-color: var(--amber); }
+
+    .bulk-popover {
+      position: absolute;
+      left: 12px; bottom: 58px;
+      z-index: 40;
+      width: 320px;
+      background: #1e212a;
+      border: 1px solid var(--border-strong);
+      border-radius: 11px;
+      padding: 12px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .bulk-popover.open { display: flex; }
+
+    .bulk-pop-title {
+      font-size: 11.5px; font-weight: 700; display: flex; justify-content: space-between; align-items: center;
+    }
+    .bulk-input-row { display: flex; gap: 6px; }
+    .bulk-tag-input {
+      flex: 1; background: var(--bg-input); border: 1px solid var(--border-strong);
+      border-radius: 7px; padding: 5px 9px; font-size: 12px; outline: none;
+    }
+    .bulk-tag-input:focus { border-color: var(--amber); }
+
+    .bulk-tag-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+    .bulk-tag-pill {
+      border: 1px solid var(--border-strong); background: var(--bg-card); color: var(--text-secondary);
+      padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .bulk-tag-pill.shared {
+      background: var(--amber-soft); border-color: var(--amber); color: #fcd34d;
+    }
+    .bulk-tag-pill.partial {
+      background: rgba(139, 92, 246, 0.14); border-color: var(--violet-border); color: #d8b4fe;
+    }
+
+    /* ============================================================
+       RIGHT PANE: CONTEXT-AWARE INSPECTOR & POCKET DRAWER
+    ============================================================ */
+    .inspector-pane {
+      display: flex;
+      flex-direction: column;
+      background: rgba(20, 21, 24, 0.45);
+      overflow: hidden;
+    }
+
+    .inspector-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border);
+      background: rgba(20, 21, 24, 0.7);
+      padding: 0 10px;
+      gap: 4px;
+    }
+    .insp-tab {
+      border: none; background: transparent; color: var(--text-secondary);
+      padding: 9px 11px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border-bottom: 2px solid transparent; transition: all 0.12s ease;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .insp-tab:hover { color: var(--text-primary); }
+    .insp-tab.active { color: var(--amber); border-bottom-color: var(--amber); }
+
+    .inspector-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-label {
+      font-size: 10.5px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--text-muted);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+
+    .preview-box {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 12px;
+      font-size: 12.2px;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 205px;
+      overflow-y: auto;
+    }
+    .preview-box.mono { font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55; }
+
+    /* Image Inspector */
+    .img-stage {
+      position: relative;
+      background: #0d0f13;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .scan-laser {
+      position: absolute;
+      left: 0; right: 0; top: 0; height: 3px;
+      background: linear-gradient(90deg, transparent, var(--amber), #fff, var(--amber), transparent);
+      box-shadow: 0 0 16px var(--amber);
+      animation: laserScan 1.1s linear infinite;
+      display: none;
+    }
+    .scan-laser.active { display: block; }
+    @keyframes laserScan {
+      0% { top: 0; }
+      50% { top: calc(100% - 3px); }
+      100% { top: 0; }
+    }
+
+    .img-meta-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 6px; padding: 7px 10px; background: rgba(27, 29, 34, 0.9);
+      border-top: 1px solid var(--border); font-size: 11px; color: var(--text-secondary);
+    }
+
+    .drag-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 10.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: var(--amber-soft); border: 1px solid var(--amber-border); color: #fcd34d;
+      cursor: grab;
+    }
+
+    .segmented {
+      display: inline-flex; background: var(--bg-input); border: 1px solid var(--border);
+      border-radius: 7px; padding: 2px; gap: 2px;
+    }
+    .seg-btn {
+      border: none; background: transparent; color: var(--text-secondary);
+      padding: 4px 9px; border-radius: 5px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .seg-btn.active { background: var(--bg-card-selected); color: var(--text-primary); }
+
+    /* Context-Aware Transforms Grid */
+    .transforms-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .tx-btn {
+      border: 1px solid var(--border-strong); background: var(--bg-card);
+      color: var(--text-primary); padding: 7px 9px; border-radius: 8px;
+      font-size: 11.5px; font-weight: 550; cursor: pointer; text-align: left;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      transition: all 0.12s ease;
+    }
+    .tx-btn:hover { background: var(--bg-card-hover); border-color: var(--amber-border); }
+    .tx-btn.highlight {
+      background: var(--amber-soft); border-color: var(--amber); color: #fcd34d; font-weight: 650;
+    }
+
+    .inline-tags-editor {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    }
+    .tag-rm {
+      border: none; background: transparent; color: inherit; cursor: pointer; font-size: 12px; opacity: 0.7;
+    }
+    .tag-rm:hover { opacity: 1; }
+    .mini-tag-input {
+      width: 96px; background: var(--bg-input); border: 1px dashed var(--border-strong);
+      border-radius: 999px; padding: 2px 8px; font-size: 11px; outline: none;
+    }
+    .mini-tag-input:focus { border-style: solid; border-color: var(--amber); }
+
+    /* Pocket & Voice Controls */
+    .pocket-item {
+      display: flex; align-items: center; gap: 8px; padding: 7px 9px;
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+    }
+    .pocket-item.next-fifo { border-color: var(--amber); background: rgba(245, 166, 35, 0.06); }
+    .btn-amber {
+      border: none; background: var(--amber); color: #141518; font-weight: 700;
+      font-size: 12px; padding: 8px 12px; border-radius: 8px; cursor: pointer;
+    }
+    .btn-amber:hover { filter: brightness(1.08); }
+    .btn-mcp {
+      border: 1px solid var(--violet-border); background: var(--violet-soft); color: #ddd6fe;
+      font-weight: 600; font-size: 11.5px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    }
+
+    /* Footer */
+    .panel-footer {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 8px; padding: 7px 14px; background: rgba(20, 21, 24, 0.85);
+      border-top: 1px solid var(--border); font-size: 11px; color: var(--text-muted);
+    }
+
+    /* ============================================================
+       SETTINGS VIEW
+    ============================================================ */
+    .settings-shell {
+      position: relative; z-index: 10; width: 100%; max-width: 1060px;
+      background: var(--bg-panel); border: 1px solid var(--border); border-radius: 14px;
+      overflow: hidden; display: grid; grid-template-columns: 215px 1fr;
+      min-height: 650px; box-shadow: 0 24px 68px rgba(0, 0, 0, 0.55);
+    }
+    @media (max-width: 780px) { .settings-shell { grid-template-columns: 1fr; } }
+
+    .settings-sidebar {
+      background: #121317; border-right: 1px solid var(--border);
+      padding: 14px 10px; display: flex; flex-direction: column; gap: 2px;
+    }
+    .side-item {
+      padding: 7px 10px; border-radius: 7px; font-size: 12.5px; color: var(--text-secondary);
+      display: flex; align-items: center; gap: 9px;
+    }
+    .side-item.active { background: var(--amber-soft); color: var(--amber); font-weight: 650; }
+
+    .settings-main { padding: 22px 26px; display: flex; flex-direction: column; gap: 15px; overflow-y: auto; }
+    .settings-card {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 11px;
+      padding: 15px 17px; display: flex; flex-direction: column; gap: 11px;
+    }
+    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+    .setting-title { font-size: 13px; font-weight: 600; }
+    .setting-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+
+    .switch { position: relative; width: 38px; height: 22px; flex-shrink: 0; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute; inset: 0; background: #2c303a; border-radius: 999px;
+      cursor: pointer; transition: 0.16s; border: 1px solid var(--border-strong);
+    }
+    .slider:before {
+      content: ""; position: absolute; width: 16px; height: 16px; left: 2px; top: 2px;
+      background: #f1f3f7; border-radius: 50%; transition: 0.16s;
+    }
+    .switch input:checked + .slider { background: var(--amber); border-color: var(--amber); }
+    .switch input:checked + .slider:before { transform: translateX(16px); background: #141518; }
+
+    /* ============================================================
+       TOASTS & TOUCH ID MODAL
+    ============================================================ */
+    .toast-stack {
+      position: fixed; top: 62px; right: 16px; z-index: 220;
+      display: flex; flex-direction: column; gap: 8px; max-width: 360px; pointer-events: none;
+    }
+    .toast {
+      pointer-events: auto; background: #1e2129; border: 1px solid var(--border-strong);
+      border-radius: 10px; padding: 10px 12px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .toast-pill-btn {
+      border: 1px solid var(--amber-border); background: var(--amber-soft); color: #fcd34d;
+      font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; cursor: pointer;
+    }
+    .toast-pill-btn:hover { background: var(--amber); color: #141518; }
+
+    .modal-overlay {
+      position: fixed; inset: 0; z-index: 300; background: rgba(10, 11, 14, 0.74);
+      backdrop-filter: blur(6px); display: none; place-items: center; padding: 16px;
+    }
+    .modal-overlay.open { display: grid; }
+    .modal-card {
+      width: 100%; max-width: 350px; background: var(--bg-card); border: 1px solid var(--border-strong);
+      border-radius: 14px; padding: 20px; text-align: center; display: flex; flex-direction: column;
+      align-items: center; gap: 11px;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <!-- ============================================================
+       TOP BAR & SIMULATION CONTROLS
+  ============================================================ -->
+  <header class="proto-topbar">
+    <div class="brand-group">
+      <div class="brand-logo">M</div>
+      <span class="brand-title">Mouthpiece</span>
+      <span class="brand-pill">v2 Prototype</span>
+    </div>
+
+    <div class="view-switch">
+      <button class="view-btn active" id="btnPopup" onclick="switchView('popup')">
+        Floating Popup <span class="kbd">⌥V</span>
+      </button>
+      <button class="view-btn" id="btnSettings" onclick="switchView('settings')">
+        Settings &amp; Configuration
+      </button>
+    </div>
+
+    <div class="sim-strip">
+      <button class="sim-btn ai" onclick="simulateAutoTag()">✦ Simulate AI Auto-Tag</button>
+      <button class="sim-btn ocr" onclick="simulate5kScreenshotOCR()">⬚ Simulate 5K Screenshot OCR (Compress)</button>
+      <button class="sim-btn" onclick="simulatePocketToast()">↗ Simulate Pocket Toast <span class="kbd">⇧⌘C</span></button>
+    </div>
+  </header>
+
+  <div class="desktop-backdrop" id="desktopBackdrop" aria-hidden="true">
+    <div class="ghost-code">// src-tauri/src/ocr/vision_compress.rs
+pub fn compress_if_needed(img_bytes: &[u8], max_edge_px: u32) -> Result<Vec<u8>> {
+    let (w, h) = core_graphics::dimensions(img_bytes)?;
+    if w.max(h) <= max_edge_px { return Ok(img_bytes.to_vec()); }
+    core_graphics::downscale_preserve_aspect(img_bytes, max_edge_px, Quality::High)
+}</div>
+  </div>
+
+  <!-- ============================================================
+       MAIN STAGE
+  ============================================================ -->
+  <main class="stage">
+
+    <!-- VIEW 1: FLOATING POPUP (⌥V) -->
+    <section class="popup-panel" id="viewPopup">
+      <!-- Header -->
+      <div class="panel-header">
+        <div class="panel-logo-wrap">
+          <div class="mac-dots"><span class="mac-dot"></span><span class="mac-dot"></span><span class="mac-dot"></span></div>
+          <div class="brand-logo" style="width:20px;height:20px;font-size:11px;">M</div>
+        </div>
+
+        <div class="search-wrap">
+          <span class="search-icon">⌕</span>
+          <input type="text" id="searchInput" class="search-input" placeholder="Search text, OCR, file, or #tag (e.g. #dev, #ocr)..." autocomplete="off" />
+          <button class="search-clear" id="searchClear" onclick="clearSearch()">×</button>
+        </div>
+
+        <select id="typeFilter" class="filter-select" aria-label="Filter by Type">
+          <option value="ALL">All types</option>
+          <option value="Code">Code</option>
+          <option value="Command">Command</option>
+          <option value="JSON">JSON</option>
+          <option value="Text">Text</option>
+          <option value="URL">URL</option>
+          <option value="Image">Image</option>
+          <option value="File">File</option>
+          <option value="OCR">OCR</option>
+        </select>
+
+        <select id="tagFilter" class="filter-select" aria-label="Filter by Tag">
+          <option value="ALL">All tags</option>
+        </select>
+
+        <div class="density-toggle" title="Toggle Density (⌘D)">
+          <button class="density-btn active" id="btnComfy" onclick="setDensity('comfortable')">Comfortable</button>
+          <button class="density-btn" id="btnSlim" onclick="setDensity('slim')">Slim <span class="kbd">⌘D</span></button>
+        </div>
+
+        <button class="icon-btn" onclick="simulate5kScreenshotOCR()" title="Region OCR Capture (⇧⌘O)">
+          ⬚ OCR <span class="kbd">⇧⌘O</span>
+        </button>
+
+        <button class="icon-btn shield-on" id="shieldBtn" onclick="toggleScreenShield()" title="NSWindow.SharingType.none">
+          🛡 Shield On
+        </button>
+      </div>
+
+      <!-- Main Split -->
+      <div class="panel-body">
+        <!-- LEFT PANE: CLIP LIST -->
+        <div class="list-pane">
+          <div class="list-subheader">
+            <span id="listMetaLabel">10 clips · Shift+Click or ⌘+Click to multi-select</span>
+            <span id="vaultMiniStatus" style="cursor:pointer;color:var(--amber);" onclick="toggleVaultLock()">🔒 Vault Locked</span>
+          </div>
+
+          <div class="clip-list" id="clipList"></div>
+
+          <!-- Bulk Tag Popover -->
+          <div class="bulk-popover" id="bulkPopover" onclick="event.stopPropagation()">
+            <div class="bulk-pop-title">
+              <span id="bulkPopHeader">Bulk Tag Selected Clips</span>
+              <button class="tag-rm" onclick="closeBulkPopover()">×</button>
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);">
+              <span style="color:#fcd34d;">● Shared</span> (on all) · <span style="color:#d8b4fe;">◐ Partial</span> (click to apply to all)
+            </div>
+            <div class="bulk-tag-grid" id="bulkTagGrid"></div>
+            <div class="bulk-input-row">
+              <input type="text" id="bulkTagInput" class="bulk-tag-input" placeholder="Create or add #tag..." onkeydown="if(event.key==='Enter'){applyBulkNewTag();}" />
+              <button class="bulk-btn" onclick="applyBulkNewTag()">Add</button>
+              <button class="bulk-btn" title="Voice Tag selected clips" onclick="simulateVoiceBulkTag()">🎙</button>
+            </div>
+          </div>
+
+          <!-- Bulk Action Bar -->
+          <div class="bulk-bar" id="bulkBar">
+            <span class="bulk-count" id="bulkCountLabel">0 selected</span>
+            <div class="bulk-actions">
+              <button class="bulk-btn primary" onclick="toggleBulkPopover()">+ Bulk Tag <span class="kbd" style="color:#141518;border-color:rgba(0,0,0,0.2);">⌘T</span></button>
+              <button class="bulk-btn" onclick="bulkAddToPocket()">+ Add to Pocket</button>
+              <button class="bulk-btn" onclick="bulkCopyCombined()">Copy Combined</button>
+              <button class="bulk-btn" onclick="clearMultiSelect()">Clear</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT PANE: CONTEXT-AWARE INSPECTOR -->
+        <aside class="inspector-pane">
+          <div class="inspector-tabs">
+            <button class="insp-tab active" id="tabPreview" onclick="setInspectorTab('preview')">Preview &amp; Transforms</button>
+            <button class="insp-tab" id="tabPocket" onclick="setInspectorTab('pocket')">Pocket Queue <span class="kbd" id="pocketBadgeCount">2</span></button>
+            <button class="insp-tab" id="tabVoice" onclick="setInspectorTab('voice')">🎙 Voice Edit</button>
+          </div>
+
+          <div class="inspector-content" id="inspectorContent"></div>
+        </aside>
+      </div>
+
+      <!-- Footer -->
+      <footer class="panel-footer">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <span><span class="kbd">↑↓</span> Navigate</span>
+          <span><span class="kbd">⌘D</span> Slim Mode</span>
+          <span><span class="kbd">⌘T</span> Bulk / Inline Tag</span>
+          <span><span class="kbd">⌘O</span> Run Vision OCR</span>
+          <span><span class="kbd">Shift+Click</span> Range Select</span>
+        </div>
+        <div>100% On-Device · Apple Silicon</div>
+      </footer>
+    </section>
+
+    <!-- VIEW 2: SETTINGS & CONFIGURATION -->
+    <section class="settings-shell hidden" id="viewSettings">
+      <aside class="settings-sidebar">
+        <div class="side-item">🎙 Dictation</div>
+        <div class="side-item">🎨 Appearance</div>
+        <div class="side-item">🔊 Voice</div>
+        <div class="side-item">📖 Vocabulary</div>
+        <div class="side-item">💬 Jargon</div>
+        <div class="side-item active">📋 Clipboard</div>
+        <div class="side-item">⚡ Modes</div>
+        <div class="side-item">🧠 LLM</div>
+        <div class="side-item">📊 Insights</div>
+        <div class="side-item">🕒 History</div>
+        <div class="side-item">📅 Meetings</div>
+        <div class="side-item">🔌 Integrations</div>
+        <div class="side-item">🤖 Coding agents</div>
+      </aside>
+
+      <div class="settings-main">
+        <div>
+          <h1 style="font-size:19px;font-weight:700;">Clipboard — OCR, Pockets &amp; Paste Edits</h1>
+          <p style="font-size:12.5px;color:var(--text-secondary);margin-top:2px;">Daily browsing, bulk tagging, and OCR transforms run in the borderless Floating Popup (<span class="kbd">⌥V</span>).</p>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label"><span>Capture &amp; Retention</span><span style="color:var(--emerald);">SQLite FTS5 · 112 KiB</span></div>
+          <div class="setting-row">
+            <div><div class="setting-title">Keep clipboard history</div><div class="setting-desc">Respects macOS ConcealedType &amp; TransientType pasteboard markers.</div></div>
+            <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-title">Keep ordinary clips for</div><div class="setting-desc">Pinned items and Vault secrets remain until deleted.</div></div>
+            <select class="filter-select"><option>24 hours</option><option selected>7 days</option><option>30 days</option></select>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label"><span>Apple Vision OCR &amp; Auto-Compression</span><span style="color:#93c5fd;">On-Device CoreGraphics</span></div>
+          <div class="setting-row">
+            <div><div class="setting-title">Auto-OCR copied images &amp; screenshots</div><div class="setting-desc">Runs Apple Vision in background and indexes text into FTS5 tagged #ocr.</div></div>
+            <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-title">Auto-compress images exceeding <span id="compressValLabel" style="color:var(--amber);">2560px</span></div>
+              <div class="setting-desc">Downscales large 5K screenshots in memory instead of refusing OCR.</div>
+            </div>
+            <input type="range" min="1440" max="3840" step="160" value="2560" oninput="document.getElementById('compressValLabel').textContent=this.value+'px'" style="accent-color:var(--amber);" />
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label"><span>✦ AI Auto-Tagging (Low-Param Local Model)</span><span style="color:#d8b4fe;">Qwen2.5-1.5B-Instruct</span></div>
+          <div class="setting-row">
+            <div><div class="setting-title">Auto-tag new clips asynchronously</div><div class="setting-desc">Constrained to closed vocabulary below. Secret guardrail skips LLM completely.</div></div>
+            <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+          </div>
+          <div id="settingsVocabWrap" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label"><span>🔒 Secret Vault (#key &amp; #password)</span><span style="color:var(--amber);">AES-256-GCM · Keychain</span></div>
+          <div class="setting-row">
+            <div><div class="setting-title">Touch ID auto-lock timeout</div><div class="setting-desc">Vault clips are always excluded from local LLM and MCP Coding Agents.</div></div>
+            <select class="filter-select"><option>1 minute</option><option selected>2 minutes</option><option>5 minutes</option></select>
+          </div>
+        </div>
+
+        <div class="settings-card">
+          <div class="section-label"><span>🎙 Edit the Last Paste (Voice Rules)</span><span>30s editors · 15s terminals</span></div>
+          <div class="setting-row">
+            <div><div class="setting-title">“Scratch that” / “Undo that”</div><div class="setting-desc">Reverts the last dictated or transformed paste.</div></div>
+            <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+          </div>
+          <div class="setting-row">
+            <div><div class="setting-title">“Fix paste, delete all after [words]”</div><div class="setting-desc">Trims trailing text while keeping everything up to the anchor phrase.</div></div>
+            <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <!-- Touch ID Modal -->
+  <div class="modal-overlay" id="touchIdModal">
+    <div class="modal-card">
+      <div style="width:52px;height:52px;border-radius:50%;background:var(--amber-soft);border:2px solid var(--amber);display:grid;place-items:center;font-size:22px;">👆</div>
+      <div style="font-size:15px;font-weight:700;">Touch ID Required</div>
+      <div style="font-size:12px;color:var(--text-secondary);">Unlock Mouthpiece Vault to view or copy clips tagged <strong>#key</strong> or <strong>#password</strong>.</div>
+      <div style="display:flex;gap:8px;width:100%;margin-top:4px;">
+        <button class="sim-btn" style="flex:1;justify-content:center;" onclick="closeTouchId()">Cancel</button>
+        <button class="btn-amber" style="flex:1;" onclick="unlockVault()">Authenticate</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ============================================================
+       SVG MINI-THUMBNAILS & VISUAL MOCKUPS FOR SCREENSHOTS
+    ============================================================ */
+    function svgTerminalError(large = false) {
+      return `<svg viewBox="0 0 320 170" width="100%" height="${large ? '165' : '44'}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+        <rect width="320" height="170" fill="#0d1016"/>
+        <rect width="320" height="22" fill="#181c24"/>
+        <circle cx="14" cy="11" r="4" fill="#ff5f56"/><circle cx="28" cy="11" r="4" fill="#ffbd2e"/><circle cx="42" cy="11" r="4" fill="#27c93f"/>
+        <text x="60" y="14" fill="#8b94a7" font-family="monospace" font-size="9">ghostty — cargo test</text>
+        <text x="12" y="44" fill="#f43f5e" font-family="monospace" font-size="10" font-weight="bold">thread 'vision_ocr' panicked at src/ocr.rs:114</text>
+        <text x="12" y="64" fill="#e2e8f0" font-family="monospace" font-size="9.5">Error: Image payload 14.2 MB exceeds raw buffer</text>
+        <text x="12" y="84" fill="#f5a623" font-family="monospace" font-size="9.5">note: auto-downscale to 2560px recommended</text>
+        <text x="12" y="106" fill="#64748b" font-family="monospace" font-size="9">  0: mouthpiece::ocr::vision_request</text>
+        <text x="12" y="122" fill="#64748b" font-family="monospace" font-size="9">  1: tokio::runtime::task::raw::poll</text>
+        <rect x="12" y="138" width="128" height="18" rx="4" fill="rgba(16,185,129,0.18)"/>
+        <text x="20" y="150" fill="#6ee7b7" font-family="monospace" font-size="9">Apple Vision · 48ms</text>
+      </svg>`;
+    }
+
+    function svgUiMockup(large = false) {
+      return `<svg viewBox="0 0 320 170" width="100%" height="${large ? '165' : '44'}" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+        <rect width="320" height="170" fill="#13161f"/>
+        <rect x="14" y="14" width="292" height="32" rx="6" fill="#1e222d" stroke="#2f3545"/>
+        <text x="26" y="34" fill="#f1f3f7" font-family="sans-serif" font-size="11" font-weight="bold">Billing Webhook — Staging Deploy #412</text>
+        <rect x="14" y="56" width="140" height="48" rx="6" fill="#1a1e28" stroke="#2c3140"/>
+        <text x="24" y="75" fill="#9da4b4" font-family="sans-serif" font-size="9">API Latency (p95)</text>
+        <text x="24" y="94" fill="#f5a623" font-family="monospace" font-size="14" font-weight="bold">142 ms</text>
+        <rect x="166" y="56" width="140" height="48" rx="6" fill="#1a1e28" stroke="#2c3140"/>
+        <text x="176" y="75" fill="#9da4b4" font-family="sans-serif" font-size="9">Error Rate</text>
+        <text x="176" y="94" fill="#10b981" font-family="monospace" font-size="14" font-weight="bold">0.02%</text>
+        <rect x="14" y="116" width="292" height="38" rx="6" fill="#1b1f2a"/>
+        <text x="24" y="139" fill="#cbd5e1" font-family="monospace" font-size="9.5">Endpoint: https://api.staging.dev/v2/hooks</text>
+      </svg>`;
+    }
+
+    /* ============================================================
+       STATE & SEED DATA (ALL TYPES COVERED)
+    ============================================================ */
+    let density = 'comfortable'; // 'comfortable' | 'slim'
+    let inspectorTab = 'preview'; // 'preview' | 'pocket' | 'voice'
+    let imageSubView = 'image'; // 'image' | 'ocr'
+    let screenShield = true;
+    let vaultUnlocked = false;
+    let activeClipId = 'c-1';
+    let selectedIds = new Set();
+    let lastClickedIndex = null;
+    let bulkPopoverOpen = false;
+    let simToggle = 0;
+
+    let vocab = ['dev', 'prompt', 'error', 'email', 'ocr', 'docs', 'key', 'password'];
+
+    let clips = [
+      {
+        id: 'c-1',
+        type: 'Image',
+        app: 'CleanShot X',
+        time: '2m',
+        title: 'Screenshot — Terminal Panic (OCR Ready)',
+        dims: '2560×1440 · PNG',
+        compressNote: 'Compressed 14.2 MB → 1.1 MB',
+        thumbKind: 'terminal',
+        ocrExtracted: true,
+        text: "thread 'vision_ocr' panicked at src/ocr.rs:114\nError: Image payload 14.2 MB exceeds raw buffer\nnote: auto-downscale to 2560px recommended",
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'ocr', ai: false }, { name: 'error', ai: true }]
+      },
+      {
+        id: 'c-2',
+        type: 'Image',
+        app: 'macOS Screenshot',
+        time: '5m',
+        title: 'Screenshot — Staging Dashboard (Raw)',
+        dims: '3024×1890 · PNG',
+        compressNote: '4.8 MB · OCR not run yet',
+        thumbKind: 'ui',
+        ocrExtracted: false,
+        text: '',
+        rawOcrResult: 'Billing Webhook — Staging Deploy #412\nAPI Latency (p95): 142 ms\nError Rate: 0.02%\nEndpoint: https://api.staging.dev/v2/hooks',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'docs', ai: true }]
+      },
+      {
+        id: 'c-3',
+        type: 'File',
+        app: 'Finder',
+        time: '9m',
+        fileName: 'Q4_architecture_spec.pdf',
+        filePath: '~/Downloads/Q4_architecture_spec.pdf',
+        fileSize: '2.4 MB · PDF',
+        fileExt: 'pdf',
+        text: 'Section 3.2 — Local-First Storage & Vision Pipeline\nAll clipboard text, OCR transcripts, and metadata live in SQLite FTS5. Oversized images are downscaled in memory before Apple Vision.',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'docs', ai: true }]
+      },
+      {
+        id: 'c-4',
+        type: 'File',
+        app: 'Cursor',
+        time: '14m',
+        fileName: 'docker-compose.prod.yml',
+        filePath: '~/Projects/mouthpiece/docker-compose.prod.yml',
+        fileSize: '4.1 KB · YAML',
+        fileExt: 'yml',
+        text: 'services:\n  otel-lgtm:\n    image: grafana/otel-lgtm:latest\n    ports:\n      - "3000:3000"\n      - "4318:4318"',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'dev', ai: true }]
+      },
+      {
+        id: 'c-5',
+        type: 'Code',
+        app: 'Cursor',
+        time: '18m',
+        text: 'pub fn bulk_apply_tag(conn: &Connection, ids: &[String], tag: &str) -> Result<usize> {\n    // Transactional SQLite upsert for multi-select tagging\n    Ok(ids.len())\n}',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'dev', ai: true }]
+      },
+      {
+        id: 'c-6',
+        type: 'Command',
+        app: 'Ghostty',
+        time: '24m',
+        text: '\u001b[32m✓\u001b[0m cargo test --workspace -- --nocapture',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'dev', ai: true }]
+      },
+      {
+        id: 'c-7',
+        type: 'JSON',
+        app: 'Postman',
+        time: '31m',
+        text: '{"model":"qwen2.5-1.5b","max_tags":2,"closed_vocab":["dev","error","docs","email"],"skip_secrets":true}',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'dev', ai: false }, { name: 'prompt', ai: true }]
+      },
+      {
+        id: 'c-8',
+        type: 'Text',
+        app: 'Slack',
+        time: '39m',
+        text: 'Deploy the staging build and run the tests, then ping sarah@mouthpiece.dev in #eng-releases.',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'email', ai: true }]
+      },
+      {
+        id: 'c-9',
+        type: 'URL',
+        app: 'Arc',
+        time: '45m',
+        text: 'https://github.com/JFinchy/mouthpiece/pull/42?utm_source=slack',
+        prevText: null,
+        vault: false,
+        tags: [{ name: 'dev', ai: true }]
+      },
+      {
+        id: 'c-10',
+        type: 'Text',
+        app: '1Password / Ghostty',
+        time: '1h',
+        text: 'sk-live-mouthpiece-9f8a7b6c5d4e3f2a1b0c9d8e',
+        prevText: null,
+        vault: true,
+        tags: [{ name: 'key', ai: false }, { name: 'password', ai: false }]
+      }
+    ];
+
+    let pockets = [
+      { id: 'p-1', name: 'PR #412 Context', clipIds: ['c-1', 'c-5'] },
+      { id: 'p-2', name: 'Debug Session', clipIds: ['c-4', 'c-6'] }
+    ];
+    let activePocketId = 'p-1';
+    let pocketMode = 'combined'; // 'combined' | 'fifo'
+
+    /* ============================================================
+       VIEW & DENSITY CONTROLS
+    ============================================================ */
+    function switchView(view) {
+      document.getElementById('viewPopup').classList.toggle('hidden', view !== 'popup');
+      document.getElementById('viewSettings').classList.toggle('hidden', view !== 'settings');
+      document.getElementById('desktopBackdrop').classList.toggle('hidden', view !== 'popup');
+      document.getElementById('btnPopup').classList.toggle('active', view === 'popup');
+      document.getElementById('btnSettings').classList.toggle('active', view === 'settings');
+      if (view === 'settings') renderSettingsVocab();
+    }
+
+    function setDensity(mode) {
+      density = mode;
+      document.getElementById('btnComfy').classList.toggle('active', mode === 'comfortable');
+      document.getElementById('btnSlim').classList.toggle('active', mode === 'slim');
+      document.getElementById('clipList').classList.toggle('slim-mode', mode === 'slim');
+      renderList();
+    }
+
+    function toggleScreenShield() {
+      screenShield = !screenShield;
+      const btn = document.getElementById('shieldBtn');
+      btn.classList.toggle('shield-on', screenShield);
+      btn.textContent = screenShield ? '🛡 Shield On' : '🛡 Shield Off';
+      showToast('Screen-Share Shield', screenShield ? 'Hidden from Zoom / Slack screen capture.' : 'Visible in screen capture.');
+    }
+
+    /* ============================================================
+       FILTERING & LIST RENDERING (COMFORTABLE + SLIM)
+    ============================================================ */
+    function getFilteredClips() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const typeVal = document.getElementById('typeFilter').value;
+      const tagVal = document.getElementById('tagFilter').value;
+
+      const tokens = q ? q.split(/\s+/) : [];
+      const hashTags = tokens.filter(t => t.startsWith('#') && t.length > 1).map(t => t.slice(1));
+      const textTokens = tokens.filter(t => !t.startsWith('#'));
+
+      return clips.filter(c => {
+        if (typeVal !== 'ALL') {
+          if (typeVal === 'OCR') {
+            if (!c.ocrExtracted && c.type !== 'OCR') return false;
+          } else if (c.type !== typeVal) return false;
+        }
+        if (tagVal !== 'ALL' && !c.tags.some(t => t.name === tagVal)) return false;
+        for (const ht of hashTags) {
+          if (!c.tags.some(t => t.name.includes(ht))) return false;
+        }
+        if (textTokens.length) {
+          const hay = [
+            c.vault && !vaultUnlocked ? '' : c.text,
+            c.title || '', c.fileName || '', c.filePath || '',
+            c.app, c.type, ...c.tags.map(t => t.name)
+          ].join(' ').toLowerCase();
+          for (const tk of textTokens) {
+            if (!hay.includes(tk)) return false;
+          }
+        }
+        return true;
+      });
+    }
+
+    function refreshTagDropdown() {
+      const sel = document.getElementById('tagFilter');
+      const prev = sel.value;
+      const all = new Set(vocab);
+      clips.forEach(c => c.tags.forEach(t => all.add(t.name)));
+      sel.innerHTML = '<option value="ALL">All tags</option>' +
+        Array.from(all).sort().map(t => `<option value="${t}">#${t}</option>`).join('');
+      if (Array.from(all).includes(prev)) sel.value = prev;
+    }
+
+    function renderList() {
+      refreshTagDropdown();
+      const filtered = getFilteredClips();
+      const container = document.getElementById('clipList');
+      document.getElementById('listMetaLabel').textContent =
+        `${filtered.length} of ${clips.length} clips · Shift+Click or ⌘+Click to multi-select`;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div style="padding:36px;text-align:center;color:var(--text-muted);">No clips match your filter.</div>`;
+        updateBulkBar();
+        return;
+      }
+
+      if (!filtered.some(c => c.id === activeClipId)) {
+        activeClipId = filtered[0].id;
+      }
+
+      if (density === 'slim') {
+        container.innerHTML = filtered.map((c, i) => {
+          const isActive = c.id === activeClipId;
+          const isChecked = selectedIds.has(c.id);
+          const kbd = i < 9 ? `⌘${i + 1}` : '';
+          let miniIcon = 'T';
+          if (c.type === 'Image') miniIcon = c.thumbKind === 'terminal' ? svgTerminalError(false) : svgUiMockup(false);
+          else if (c.type === 'File') miniIcon = c.fileExt === 'pdf' ? '📄' : '⚙';
+          else if (c.vault) miniIcon = '🔒';
+          else if (c.type === 'URL') miniIcon = '🔗';
+          else if (c.type === 'Command') miniIcon = '❯';
+          else if (c.type === 'Code' || c.type === 'JSON') miniIcon = '{}';
+
+          const lineText = c.vault && !vaultUnlocked
+            ? '•••••••••••••••• (Vault Locked)'
+            : (c.type === 'File' ? `${c.fileName} — ${c.fileSize}` : (c.type === 'Image' ? (c.ocrExtracted ? c.text.replace(/\n/g, ' ') : `${c.title} (${c.dims})`) : c.text.replace(/\n/g, ' ')));
+
+          const firstTag = c.tags[0];
+          const tagHtml = firstTag ? `<span class="tag-chip ${firstTag.name === 'key' || firstTag.name === 'password' ? 'secret' : (firstTag.ai ? 'ai' : '')}">#${firstTag.name}</span>` : '';
+
+          return `
+            <div class="slim-row ${isActive ? 'active' : ''} ${isChecked ? 'checked-row' : ''}"
+                 onmouseenter="hoverSelectClip('${c.id}')"
+                 onclick="handleRowClick(event, '${c.id}', ${i})">
+              <div class="chk-box ${isChecked ? 'checked' : ''}" onclick="event.stopPropagation(); toggleCheck('${c.id}', ${i})">${isChecked ? '✓' : ''}</div>
+              <span class="slim-kbd">${kbd}</span>
+              <div class="slim-thumb">${miniIcon}</div>
+              <div class="slim-text ${['Code','Command','JSON','URL'].includes(c.type) ? 'mono' : ''}">${escapeHtml(lineText)}</div>
+              ${tagHtml}
+              <span class="slim-meta">${escapeHtml(c.app)} · ${c.time}</span>
+            </div>
+          `;
+        }).join('');
+      } else {
+        container.innerHTML = filtered.map((c, i) => {
+          const isActive = c.id === activeClipId;
+          const isChecked = selectedIds.has(c.id);
+          let bodyHtml = '';
+
+          if (c.vault && !vaultUnlocked) {
+            bodyHtml = `<div style="font-family:var(--font-mono);color:var(--amber);letter-spacing:0.1em;font-size:12px;">•••••••••••••••••••••• <span style="font-family:var(--font-sans);letter-spacing:0;color:var(--text-muted);font-size:11px;">(Touch ID Vault)</span></div>`;
+          } else if (c.type === 'Image') {
+            const thumb = c.thumbKind === 'terminal' ? svgTerminalError(false) : svgUiMockup(false);
+            bodyHtml = `
+              <div class="card-top-row">
+                <div class="card-thumb">${thumb}</div>
+                <div style="flex:1;min-width:0;">
+                  <div style="font-weight:600;font-size:12.3px;margin-bottom:2px;">${escapeHtml(c.title)}</div>
+                  <div class="card-text mono" style="font-size:11px;color:var(--text-secondary);">
+                    ${c.ocrExtracted ? escapeHtml(c.text) : `${c.dims} · ${c.compressNote}`}
+                  </div>
+                </div>
+              </div>
+            `;
+          } else if (c.type === 'File') {
+            bodyHtml = `
+              <div class="file-card-row">
+                <div class="file-icon-badge ${c.fileExt}">${c.fileExt.toUpperCase()}</div>
+                <div style="min-width:0;">
+                  <div style="font-weight:600;font-size:12.5px;">${escapeHtml(c.fileName)}</div>
+                  <div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">${escapeHtml(c.filePath)} · ${escapeHtml(c.fileSize)}</div>
+                </div>
+              </div>
+            `;
+          } else {
+            const isMono = ['Code', 'Command', 'JSON', 'URL'].includes(c.type);
+            bodyHtml = `<div class="card-text ${isMono ? 'mono' : ''}">${escapeHtml(c.text)}</div>`;
+          }
+
+          const tagsHtml = c.tags.map(t => {
+            const cls = (t.name === 'key' || t.name === 'password') ? 'secret' : (t.ai ? 'ai' : '');
+            return `<span class="tag-chip ${cls}">${t.ai ? '✦ ' : ''}#${escapeHtml(t.name)}</span>`;
+          }).join('');
+
+          const ocrBadge = c.type === 'Image'
+            ? `<span class="ocr-status-pill ${c.ocrExtracted ? '' : 'pending'}">${c.ocrExtracted ? 'OCR Ready' : 'Run OCR'}</span>`
+            : '';
+
+          return `
+            <article class="clip-card ${isActive ? 'active' : ''} ${isChecked ? 'checked-row' : ''} ${c.vault ? 'vault-card' : ''}"
+                     onclick="handleRowClick(event, '${c.id}', ${i})">
+              <div class="chk-box ${isChecked ? 'checked' : ''}" onclick="event.stopPropagation(); toggleCheck('${c.id}', ${i})">${isChecked ? '✓' : ''}</div>
+              <div class="card-body">
+                ${bodyHtml}
+                <div class="card-meta-row">
+                  <span class="type-badge t-${c.type.toLowerCase()}">${c.type}</span>
+                  ${ocrBadge}
+                  ${tagsHtml}
+                  <span style="margin-left:auto;">${escapeHtml(c.app)} · ${c.time}</span>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('');
+      }
+
+      updateBulkBar();
+      renderInspector();
+    }
+
+    function hoverSelectClip(id) {
+      if (density === 'slim' && activeClipId !== id) {
+        activeClipId = id;
+        renderInspector();
+      }
+    }
+
+    function handleRowClick(e, id, idx) {
+      const filtered = getFilteredClips();
+      if (e.shiftKey && lastClickedIndex !== null) {
+        const start = Math.min(lastClickedIndex, idx);
+        const end = Math.max(lastClickedIndex, idx);
+        for (let i = start; i <= end; i++) selectedIds.add(filtered[i].id);
+      } else if (e.metaKey || e.ctrlKey) {
+        if (selectedIds.has(id)) selectedIds.delete(id);
+        else selectedIds.add(id);
+      }
+      activeClipId = id;
+      lastClickedIndex = idx;
+      imageSubView = 'image';
+      renderList();
+    }
+
+    function toggleCheck(id, idx) {
+      if (selectedIds.has(id)) selectedIds.delete(id);
+      else selectedIds.add(id);
+      lastClickedIndex = idx;
+      renderList();
+    }
+
+    /* ============================================================
+       BULK ACTION BAR & BULK TAG POPOVER
+    ============================================================ */
+    function updateBulkBar() {
+      const bar = document.getElementById('bulkBar');
+      const count = selectedIds.size;
+      bar.classList.toggle('visible', count >= 2);
+      document.getElementById('bulkCountLabel').textContent = `${count} selected`;
+      if (count < 2) closeBulkPopover();
+      else if (bulkPopoverOpen) renderBulkPopover();
+    }
+
+    function toggleBulkPopover() {
+      bulkPopoverOpen = !bulkPopoverOpen;
+      document.getElementById('bulkPopover').classList.toggle('open', bulkPopoverOpen);
+      if (bulkPopoverOpen) {
+        renderBulkPopover();
+        setTimeout(() => document.getElementById('bulkTagInput').focus(), 0);
+      }
+    }
+
+    function closeBulkPopover() {
+      bulkPopoverOpen = false;
+      document.getElementById('bulkPopover').classList.remove('open');
+    }
+
+    function renderBulkPopover() {
+      const selClips = clips.filter(c => selectedIds.has(c.id));
+      document.getElementById('bulkPopHeader').textContent = `Bulk Tag (${selClips.length} clips)`;
+      const allTags = new Set(vocab);
+      selClips.forEach(c => c.tags.forEach(t => allTags.add(t.name)));
+
+      const grid = document.getElementById('bulkTagGrid');
+      grid.innerHTML = Array.from(allTags).sort().map(tag => {
+        const count = selClips.filter(c => c.tags.some(t => t.name === tag)).length;
+        const state = count === selClips.length ? 'shared' : (count > 0 ? 'partial' : 'none');
+        const icon = state === 'shared' ? '●' : (state === 'partial' ? '◐' : '+');
+        return `<button class="bulk-tag-pill ${state}" onclick="toggleBulkTag('${tag}')">${icon} #${tag}</button>`;
+      }).join('');
+    }
+
+    function toggleBulkTag(tag) {
+      const selClips = clips.filter(c => selectedIds.has(c.id));
+      const allHave = selClips.every(c => c.tags.some(t => t.name === tag));
+      selClips.forEach(c => {
+        if (allHave) {
+          c.tags = c.tags.filter(t => t.name !== tag);
+        } else if (!c.tags.some(t => t.name === tag)) {
+          c.tags.push({ name: tag, ai: false });
+          if (tag === 'key' || tag === 'password') c.vault = true;
+        }
+      });
+      renderList();
+      renderBulkPopover();
+    }
+
+    function applyBulkNewTag() {
+      const inp = document.getElementById('bulkTagInput');
+      const clean = inp.value.trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-');
+      if (!clean) return;
+      if (!vocab.includes(clean)) vocab.push(clean);
+      clips.filter(c => selectedIds.has(c.id)).forEach(c => {
+        if (!c.tags.some(t => t.name === clean)) c.tags.push({ name: clean, ai: false });
+      });
+      inp.value = '';
+      renderList();
+      renderBulkPopover();
+      showToast('Bulk Tagged', `Applied #${clean} to ${selectedIds.size} clips.`);
+    }
+
+    function simulateVoiceBulkTag() {
+      const selCount = selectedIds.size;
+      ['dev', 'pr'].forEach(t => {
+        if (!vocab.includes(t)) vocab.push(t);
+        clips.filter(c => selectedIds.has(c.id)).forEach(c => {
+          if (!c.tags.some(x => x.name === t)) c.tags.push({ name: t, ai: false });
+        });
+      });
+      renderList();
+      renderBulkPopover();
+      showToast('🎙 Voice Bulk Tag', `Dictated "tag dev, pr" → applied to ${selCount} clips.`);
+    }
+
+    function bulkAddToPocket() {
+      const pocket = pockets.find(p => p.id === activePocketId);
+      selectedIds.forEach(id => { if (!pocket.clipIds.includes(id)) pocket.clipIds.push(id); });
+      updatePocketBadge();
+      showToast('Added to Pocket', `Staged ${selectedIds.size} clips into "${pocket.name}".`);
+      setInspectorTab('pocket');
+    }
+
+    function bulkCopyCombined() {
+      const joined = clips.filter(c => selectedIds.has(c.id) && (!c.vault || vaultUnlocked)).map(c => c.text || c.filePath).join('\n\n');
+      copyText(joined);
+      showToast('Copied Combined', `Joined ${selectedIds.size} clips onto system clipboard.`);
+    }
+
+    function clearMultiSelect() {
+      selectedIds.clear();
+      closeBulkPopover();
+      renderList();
+    }
+
+    /* ============================================================
+       RIGHT PANE: CONTEXT-AWARE INSPECTOR
+    ============================================================ */
+    function setInspectorTab(tab) {
+      inspectorTab = tab;
+      document.getElementById('tabPreview').classList.toggle('active', tab === 'preview');
+      document.getElementById('tabPocket').classList.toggle('active', tab === 'pocket');
+      document.getElementById('tabVoice').classList.toggle('active', tab === 'voice');
+      renderInspector();
+    }
+
+    function renderInspector() {
+      updatePocketBadge();
+      const box = document.getElementById('inspectorContent');
+      const clip = clips.find(c => c.id === activeClipId);
+      if (!clip) { box.innerHTML = ''; return; }
+
+      if (inspectorTab === 'pocket') {
+        renderPocketTab(box);
+        return;
+      }
+      if (inspectorTab === 'voice') {
+        renderVoiceTab(box, clip);
+        return;
+      }
+
+      // PREVIEW & TRANSFORMS TAB
+      const tagsEditorHtml = `
+        <div>
+          <div class="section-label" style="margin-bottom:6px;"><span>Descriptor Tags</span></div>
+          <div class="inline-tags-editor">
+            ${clip.tags.map(t => `
+              <span class="tag-chip ${(t.name==='key'||t.name==='password')?'secret':(t.ai?'ai':'')}">
+                ${t.ai ? '✦ ' : ''}#${escapeHtml(t.name)}
+                <button class="tag-rm" onclick="removeClipTag('${clip.id}','${escapeHtml(t.name)}')">×</button>
+              </span>
+            `).join('')}
+            <input type="text" class="mini-tag-input" placeholder="+ add tag..." onkeydown="if(event.key==='Enter'){addClipTag('${clip.id}',this.value);this.value='';}" />
+          </div>
+        </div>
+      `;
+
+      // 1. VAULT CLIP
+      if (clip.vault && !vaultUnlocked) {
+        box.innerHTML = `
+          <div style="padding:26px 14px;text-align:center;background:var(--bg-card);border:1px dashed var(--amber-border);border-radius:11px;display:flex;flex-direction:column;align-items:center;gap:10px;">
+            <div style="font-size:26px;">🔒</div>
+            <div style="font-weight:700;font-size:14px;">Vault Secret Locked</div>
+            <div style="font-size:12px;color:var(--text-secondary);">Clips tagged <strong>#key</strong> or <strong>#password</strong> are encrypted via macOS Keychain and strictly excluded from local LLM &amp; MCP agents.</div>
+            <button class="btn-amber" onclick="openTouchId()">Unlock with Touch ID</button>
+          </div>
+          ${tagsEditorHtml}
+        `;
+        return;
+      }
+
+      // 2. SCREENSHOT / IMAGE CLIP
+      if (clip.type === 'Image') {
+        const bigSvg = clip.thumbKind === 'terminal' ? svgTerminalError(true) : svgUiMockup(true);
+        box.innerHTML = `
+          <div class="section-label">
+            <span>Screenshot Preview</span>
+            <div class="segmented">
+              <button class="seg-btn ${imageSubView==='image'?'active':''}" onclick="imageSubView='image';renderInspector()">Image</button>
+              <button class="seg-btn ${imageSubView==='ocr'?'active':''}" onclick="imageSubView='ocr';renderInspector()">OCR Text ${clip.ocrExtracted?'✓':''}</button>
+            </div>
+          </div>
+
+          ${imageSubView === 'image' ? `
+            <div class="img-stage">
+              <div class="scan-laser" id="ocrLaser"></div>
+              ${bigSvg}
+              <div class="img-meta-bar">
+                <span>${escapeHtml(clip.dims)} · ${escapeHtml(clip.compressNote)}</span>
+                <span class="drag-pill" draggable="true" onclick="showToast('Drag Ready','Drag PNG directly into Slack, GitHub PR, or Cursor.')">⠿ Drag PNG</span>
+              </div>
+            </div>
+          ` : `
+            <div class="preview-box mono">${clip.ocrExtracted ? escapeHtml(clip.text) : '<span style="color:var(--text-muted);">No OCR text extracted yet. Click "Extract Text (Apple Vision OCR)" below.</span>'}</div>
+          `}
+
+          ${tagsEditorHtml}
+
+          <div>
+            <div class="section-label" style="margin-bottom:7px;"><span>Context-Aware Transforms (OCR)</span><span>Apple Vision</span></div>
+            <div class="transforms-grid">
+              <button class="tx-btn highlight" onclick="runVisionOCR('${clip.id}', false)">Extract Text (OCR) <span class="kbd" style="color:#fcd34d;">⌘O</span></button>
+              <button class="tx-btn" onclick="runVisionOCR('${clip.id}', true)">OCR Code Mode <span>{}</span></button>
+              <button class="tx-btn" onclick="showToast('QR Scan','No QR code detected in this screenshot.')">Scan QR Code <span>⊞</span></button>
+              <button class="tx-btn" onclick="pasteOcrOnly('${clip.id}')">Paste OCR Text Only <span>T</span></button>
+              <button class="tx-btn" onclick="showToast('Compressed Copy','Copied 1.1 MB JPEG to clipboard.')">Compress &amp; Copy JPEG <span>↓</span></button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // 3. FILE / DOCUMENT CLIP
+      if (clip.type === 'File') {
+        box.innerHTML = `
+          <div style="display:flex;align-items:center;gap:11px;padding:10px 12px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;">
+            <div class="file-icon-badge ${clip.fileExt}">${clip.fileExt.toUpperCase()}</div>
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:13px;">${escapeHtml(clip.fileName)}</div>
+              <div style="font-size:11px;color:var(--text-muted);font-family:var(--font-mono);">${escapeHtml(clip.filePath)}</div>
+              <div style="font-size:11px;color:var(--text-secondary);">${escapeHtml(clip.fileSize)} · Modified ${clip.time} ago</div>
+            </div>
+          </div>
+
+          <div class="section-label"><span>Quick Look / Excerpt</span></div>
+          <div class="preview-box mono">${escapeHtml(clip.text)}</div>
+
+          ${tagsEditorHtml}
+
+          <div>
+            <div class="section-label" style="margin-bottom:7px;"><span>File Transforms</span></div>
+            <div class="transforms-grid">
+              <button class="tx-btn highlight" onclick="copyText('${escapeHtml(clip.filePath)}');showToast('Paste File','Ready to paste file reference.')">Paste File <span>↵</span></button>
+              <button class="tx-btn" onclick="copyText('${escapeHtml(clip.filePath)}');showToast('Copied Path','${escapeHtml(clip.filePath)}')">Copy File Path <span>/</span></button>
+              ${clip.fileExt === 'pdf'
+                ? `<button class="tx-btn" onclick="extractPdfOcr('${clip.id}')">Extract Text (PDF OCR) <span>⬚</span></button>`
+                : `<button class="tx-btn" onclick="copyText(clips.find(x=>x.id==='${clip.id}').text);showToast('Copied Contents','Raw file contents copied.')">Copy Raw Contents <span>{}</span></button>`
+              }
+              <button class="tx-btn" onclick="showToast('⚡ Sent to Coding Agent','Attached ${escapeHtml(clip.fileName)} via local MCP.')">Send to Coding Agent <span>⚡</span></button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // 4. TEXT / CODE / JSON / COMMAND / URL / UNLOCKED VAULT
+      box.innerHTML = `
+        <div class="section-label">
+          <span>${clip.type} Preview</span>
+          ${clip.vault ? '<span style="color:var(--amber);">🔓 Unlocked (Auto-locks 2m) · Excluded from LLM &amp; MCP</span>' : `<span>${escapeHtml(clip.app)}</span>`}
+        </div>
+        <div class="preview-box ${['Code','Command','JSON','URL'].includes(clip.type)?'mono':''}">${escapeHtml(clip.text)}</div>
+
+        ${tagsEditorHtml}
+
+        <div>
+          <div class="section-label" style="margin-bottom:7px;"><span>Text Transforms</span></div>
+          <div class="transforms-grid">
+            <button class="tx-btn" onclick="applyTextTransform('${clip.id}','pretty-json')">Pretty JSON <span>{}</span></button>
+            <button class="tx-btn" onclick="applyTextTransform('${clip.id}','strip-ansi')">Strip ANSI <span>⌘</span></button>
+            <button class="tx-btn" onclick="applyTextTransform('${clip.id}','code-fence')">Wrap Code Fence <span>\`\`\`</span></button>
+            <button class="tx-btn" onclick="applyTextTransform('${clip.id}','flatten')">Flatten to 1 Line <span>↵</span></button>
+            <button class="tx-btn highlight" style="grid-column:span 2;justify-content:center;" onclick="copyText(clips.find(x=>x.id==='${clip.id}').text);showToast('Copied','Clip copied to clipboard.')">Copy Clip to Clipboard</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function runVisionOCR(clipId, codeMode) {
+      const clip = clips.find(c => c.id === clipId);
+      if (!clip) return;
+      imageSubView = 'image';
+      renderInspector();
+      const laser = document.getElementById('ocrLaser');
+      if (laser) laser.classList.add('active');
+      showToast('Apple Vision OCR', codeMode ? 'Running OCR in Code Mode (preserving indentation)...' : 'Scanning image on-device...');
+
+      setTimeout(() => {
+        if (laser) laser.classList.remove('active');
+        clip.ocrExtracted = true;
+        if (!clip.text && clip.rawOcrResult) clip.text = clip.rawOcrResult;
+        if (!clip.tags.some(t => t.name === 'ocr')) clip.tags.unshift({ name: 'ocr', ai: false });
+        clip.compressNote = 'Compressed 4.8 MB → 0.7 MB · Vision 41ms';
+        imageSubView = 'ocr';
+        renderList();
+        showToast('✓ OCR Complete', 'Extracted text indexed into FTS5 and tagged #ocr.');
+      }, 850);
+    }
+
+    function pasteOcrOnly(clipId) {
+      const clip = clips.find(c => c.id === clipId);
+      if (!clip || !clip.ocrExtracted) {
+        showToast('OCR Required', 'Run "Extract Text (OCR)" first.');
+        return;
+      }
+      copyText(clip.text);
+      showToast('Pasted OCR Text Only', clip.text.slice(0, 68) + '…');
+    }
+
+    function extractPdfOcr(clipId) {
+      const clip = clips.find(c => c.id === clipId);
+      if (!clip) return;
+      if (!clip.tags.some(t => t.name === 'ocr')) clip.tags.push({ name: 'ocr', ai: false });
+      copyText(clip.text);
+      renderList();
+      showToast('PDF OCR Extracted', 'Copied extracted text from Q4_architecture_spec.pdf and tagged #ocr.');
+    }
+
+    function applyTextTransform(clipId, kind) {
+      const clip = clips.find(c => c.id === clipId);
+      if (!clip) return;
+      clip.prevText = clip.text;
+      if (kind === 'pretty-json') {
+        try { clip.text = JSON.stringify(JSON.parse(clip.text), null, 2); } catch { showToast('Not JSON', 'Clip is not valid JSON.'); return; }
+      } else if (kind === 'strip-ansi') {
+        clip.text = clip.text.replace(/\u001b\[[0-9;]*m/g, '');
+      } else if (kind === 'code-fence') {
+        clip.text = '```\n' + clip.text + '\n```';
+      } else if (kind === 'flatten') {
+        clip.text = clip.text.replace(/\s*\n+\s*/g, ' ').trim();
+      }
+      renderList();
+      showToast('Transform Applied', `Updated clip (${kind}).`);
+    }
+
+    /* ============================================================
+       POCKET QUEUE & VOICE EDIT TABS
+    ============================================================ */
+    function updatePocketBadge() {
+      const p = pockets.find(x => x.id === activePocketId);
+      document.getElementById('pocketBadgeCount').textContent = p ? p.clipIds.length : 0;
+    }
+
+    function renderPocketTab(box) {
+      const active = pockets.find(p => p.id === activePocketId);
+      const items = active.clipIds.map(id => clips.find(c => c.id === id)).filter(Boolean);
+
+      box.innerHTML = `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${pockets.map(p => `<button class="bulk-btn ${p.id===activePocketId?'primary':''}" onclick="activePocketId='${p.id}';renderInspector()">${escapeHtml(p.name)} (${p.clipIds.length})</button>`).join('')}
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div class="segmented">
+            <button class="seg-btn ${pocketMode==='combined'?'active':''}" onclick="pocketMode='combined';renderInspector()">Paste Combined</button>
+            <button class="seg-btn ${pocketMode==='fifo'?'active':''}" onclick="pocketMode='fifo';renderInspector()">Paste Queue (FIFO)</button>
+          </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          ${items.length === 0 ? '<div style="color:var(--text-muted);font-size:12px;">No clips staged in this Pocket.</div>' : items.map((c, idx) => `
+            <div class="pocket-item ${pocketMode==='fifo'&&idx===0?'next-fifo':''}">
+              <span style="font-family:var(--font-mono);color:var(--amber);font-weight:700;">${idx+1}</span>
+              <span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:11.5px;">${escapeHtml(c.fileName || c.title || c.text)}</span>
+              <button class="tag-rm" onclick="removeFromPocket('${c.id}')">×</button>
+            </div>
+          `).join('')}
+        </div>
+
+        <button class="btn-amber" onclick="runPocketPaste()">${pocketMode==='combined' ? `Paste All (${items.length} clips)` : `Pop Next (⌘V) · ${items.length} left`}</button>
+        <button class="btn-mcp" onclick="showToast('⚡ Pushed to Coding Agent (MCP)','Bundled ${items.length} clips into mouthpiece://pockets/${active.id}')">⚡ Push Pocket to Coding Agent (MCP)</button>
+      `;
+    }
+
+    function removeFromPocket(id) {
+      const p = pockets.find(x => x.id === activePocketId);
+      p.clipIds = p.clipIds.filter(x => x !== id);
+      renderInspector();
+    }
+
+    function runPocketPaste() {
+      const p = pockets.find(x => x.id === activePocketId);
+      const items = p.clipIds.map(id => clips.find(c => c.id === id)).filter(Boolean);
+      if (!items.length) return;
+      if (pocketMode === 'combined') {
+        copyText(items.map(c => c.text || c.filePath).join('\n\n'));
+        showToast('Pasted Combined', `Copied ${items.length} staged clips.`);
+      } else {
+        const next = items[0];
+        copyText(next.text || next.filePath);
+        p.clipIds.shift();
+        renderInspector();
+        showToast('FIFO Popped (⌘V)', (next.text || next.fileName).slice(0, 64));
+      }
+    }
+
+    function renderVoiceTab(box, clip) {
+      box.innerHTML = `
+        <div class="section-label"><span>Edit Selected Clip by Voice</span><span>${escapeHtml(clip.type)}</span></div>
+        <div class="preview-box mono" style="max-height:110px;">${escapeHtml(clip.vault && !vaultUnlocked ? '•••• (Vault Locked)' : (clip.text || clip.title))}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button class="bulk-btn" onclick="applyVoice('delete-after')">“Fix paste, delete all after tests”</button>
+          <button class="bulk-btn" onclick="applyVoice('bullets')">“Turn into bulleted Slack update”</button>
+          <button class="bulk-btn" onclick="applyVoice('redact')">“Redact emails &amp; paste”</button>
+          <button class="bulk-btn" onclick="applyVoice('undo')">“Scratch that / Undo”</button>
+        </div>
+        <div class="bulk-input-row">
+          <input type="text" id="voiceInput" class="bulk-tag-input" placeholder="Custom voice command..." onkeydown="if(event.key==='Enter'){applyVoice(this.value);this.value='';}" />
+          <button class="btn-amber" style="padding:5px 12px;" onclick="const i=document.getElementById('voiceInput');applyVoice(i.value);i.value='';">Apply</button>
+        </div>
+      `;
+    }
+
+    function applyVoice(cmd) {
+      const clip = clips.find(c => c.id === activeClipId);
+      if (!clip || !cmd) return;
+      if (cmd === 'undo') {
+        if (clip.prevText !== null) { clip.text = clip.prevText; clip.prevText = null; showToast('Voice Undo', 'Reverted last edit.'); }
+      } else {
+        clip.prevText = clip.text;
+        if (cmd === 'delete-after') {
+          const i = clip.text.toLowerCase().indexOf('tests');
+          clip.text = i !== -1 ? clip.text.slice(0, i + 5) : clip.text.split(',')[0];
+        } else if (cmd === 'bullets') {
+          clip.text = clip.text.split(/[.,;\n]+/).map(s => s.trim()).filter(Boolean).map(s => '• ' + s).join('\n');
+        } else if (cmd === 'redact') {
+          clip.text = clip.text.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
+        } else {
+          clip.text = clip.text + ` [voice: ${cmd}]`;
+        }
+        showToast('🎙 Voice Edit Applied', 'Updated clip in place.');
+      }
+      renderList();
+    }
+
+    /* ============================================================
+       TAGGING, SIMULATIONS & VAULT
+    ============================================================ */
+    function addClipTag(clipId, raw) {
+      const clip = clips.find(c => c.id === clipId);
+      const clean = raw.trim().toLowerCase().replace(/^#/, '').replace(/\s+/g, '-');
+      if (!clip || !clean) return;
+      if (!clip.tags.some(t => t.name === clean)) clip.tags.push({ name: clean, ai: false });
+      if (!vocab.includes(clean)) vocab.push(clean);
+      if (clean === 'key' || clean === 'password') clip.vault = true;
+      renderList();
+    }
+
+    function removeClipTag(clipId, name) {
+      const clip = clips.find(c => c.id === clipId);
+      if (!clip) return;
+      clip.tags = clip.tags.filter(t => t.name !== name);
+      renderList();
+    }
+
+    function simulateAutoTag() {
+      switchView('popup');
+      simToggle++;
+      if (simToggle % 2 === 0) {
+        const id = 'c-sec-' + Date.now();
+        clips.unshift({
+          id, type: 'Text', app: 'Ghostty', time: 'now',
+          text: 'AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE9928',
+          prevText: null, vault: true,
+          tags: [{ name: 'key', ai: false }, { name: 'password', ai: false }]
+        });
+        activeClipId = id;
+        renderList();
+        showToast('🔒 Secret Guardrail', 'Detected AWS key — masked in Touch ID Vault (skipped local LLM).');
+      } else {
+        const id = 'c-ai-' + Date.now();
+        clips.unshift({
+          id, type: 'Code', app: 'Cursor', time: 'now',
+          text: 'SELECT id, content FROM clips_fts WHERE clips_fts MATCH \'#dev AND vision\';',
+          prevText: null, vault: false,
+          tags: [{ name: 'dev', ai: true }]
+        });
+        activeClipId = id;
+        renderList();
+        showToast('✦ AI Auto-Tag (1.5B Local)', 'Tagged new SQL clip with ✦ #dev in 34ms.');
+      }
+    }
+
+    function simulate5kScreenshotOCR() {
+      switchView('popup');
+      const id = 'c-ocr-' + Date.now();
+      clips.unshift({
+        id, type: 'Image', app: 'Region OCR (⇧⌘O)', time: 'now',
+        title: 'Screenshot — 5K Retina Capture',
+        dims: '5120×2880 → 2560×1440',
+        compressNote: 'Compressed 14.2 MB → 1.1 MB · Vision 46ms',
+        thumbKind: 'terminal',
+        ocrExtracted: true,
+        text: "thread 'vision_ocr' panicked at src/ocr.rs:114\nError: Image payload 14.2 MB exceeds raw buffer\nnote: auto-downscale to 2560px recommended",
+        prevText: null, vault: false,
+        tags: [{ name: 'ocr', ai: false }, { name: 'error', ai: true }]
+      });
+      activeClipId = id;
+      inspectorTab = 'preview';
+      imageSubView = 'image';
+      renderList();
+      showToast('⬚ 5K Screenshot Compressed & OCR’d', '14.2 MB → 1.1 MB in memory · indexed & tagged #ocr #error.');
+    }
+
+    function simulatePocketToast() {
+      const top = clips[0];
+      const stack = document.getElementById('toastStack');
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.innerHTML = `
+        <div style="display:flex;justify-content:space-between;font-weight:650;font-size:12px;">
+          <span>↗ Added to Pocket <span class="kbd">⇧⌘C</span></span>
+          <button class="tag-rm" onclick="this.closest('.toast').remove()">×</button>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-secondary);">1-click tag without opening Mouthpiece:</div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;">
+          ${['dev','error','docs','prompt'].map(t => `<button class="toast-pill-btn" onclick="addClipTag('${top.id}','${t}');this.textContent='✓ #${t}';this.disabled=true;">+ #${t}</button>`).join('')}
+        </div>
+      `;
+      stack.appendChild(el);
+      setTimeout(() => el.remove(), 5500);
+    }
+
+    function toggleVaultLock() {
+      if (vaultUnlocked) {
+        vaultUnlocked = false;
+        document.getElementById('vaultMiniStatus').textContent = '🔒 Vault Locked';
+        renderList();
+      } else openTouchId();
+    }
+    function openTouchId() { document.getElementById('touchIdModal').classList.add('open'); }
+    function closeTouchId() { document.getElementById('touchIdModal').classList.remove('open'); }
+    function unlockVault() {
+      vaultUnlocked = true;
+      closeTouchId();
+      document.getElementById('vaultMiniStatus').textContent = '🔓 Vault Unlocked';
+      renderList();
+      showToast('🔓 Vault Unlocked', 'Auto-locks after 2 minutes of inactivity.');
+    }
+
+    function renderSettingsVocab() {
+      document.getElementById('settingsVocabWrap').innerHTML = vocab.map(t =>
+        `<span class="tag-chip ${(t==='key'||t==='password')?'secret':'ai'}">#${t}</span>`
+      ).join('');
+    }
+
+    /* ============================================================
+       UTILITIES & KEYBOARD SHORTCUTS
+    ============================================================ */
+    function showToast(title, body) {
+      const stack = document.getElementById('toastStack');
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.innerHTML = `<div style="font-weight:650;font-size:12px;">${escapeHtml(title)}</div><div style="font-size:11.5px;color:var(--text-secondary);">${escapeHtml(body)}</div>`;
+      stack.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    function copyText(str) {
+      const ta = document.createElement('textarea');
+      ta.value = str; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+    }
+
+    function clearSearch() {
+      document.getElementById('searchInput').value = '';
+      document.getElementById('searchClear').classList.remove('visible');
+      renderList();
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    document.getElementById('searchInput').addEventListener('input', e => {
+      document.getElementById('searchClear').classList.toggle('visible', e.target.value.length > 0);
+      renderList();
+    });
+    document.getElementById('typeFilter').addEventListener('change', renderList);
+    document.getElementById('tagFilter').addEventListener('change', renderList);
+
+    document.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setDensity(density === 'comfortable' ? 'slim' : 'comfortable');
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        if (selectedIds.size >= 2) toggleBulkPopover();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        const c = clips.find(x => x.id === activeClipId);
+        if (c && c.type === 'Image') runVisionOCR(c.id, false);
+      }
+    });
+
+    renderList();
+  </script>
+</body>
+</html>

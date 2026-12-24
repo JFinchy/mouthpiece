@@ -174,6 +174,11 @@ pub fn set_processing(app: &AppHandle, processing: bool) {
     state.cancel_requested.store(false, Ordering::SeqCst);
 }
 
+/// Whether a recording is still being transcribed and cleaned up.
+pub fn is_processing(app: &AppHandle) -> bool {
+    discard_state(app).processing.load(Ordering::SeqCst)
+}
+
 fn discard_state(app: &AppHandle) -> tauri::State<'_, DiscardState> {
     app.state::<DiscardState>()
 }

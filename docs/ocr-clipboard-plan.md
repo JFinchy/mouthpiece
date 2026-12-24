@@ -59,6 +59,24 @@ covers stages 1-4 below. Saved-screenshot clipboard handoff is stage 5, and
 - Copy is a separate native action and rejects empty text. OCR output is not
   "cleaned up" because that can corrupt code and identifiers.
 
+## Large images, region OCR and Auto-OCR (2026-12-23)
+
+This supersedes the 40 MiB / 24 MP refusal limits and "no screen-region OCR,
+no automatic OCR" above.
+
+- An image whose longest side exceeds the setting (default 2560px, 1440 to
+  3840) is downscaled and converted to grayscale on white. The short side isn't taken below 1440px, so long scrolling
+  captures stay legible. Refused only if unreadable, over 100 MiB, or over
+  200 MP.
+- Region OCR (default ⇧⌘O, can be switched off) uses `screencapture -i`,
+  needs Screen Recording, copies the text and, with history on, stores it
+  tagged `ocr`. Text that looks like a secret is copied as concealed and not
+  stored.
+- Auto-OCR (off by default) reads copied images in a background queue that
+  explicit OCR doesn't cancel. Only text is kept.
+- Automatic capture skips Universal Clipboard values. Add to Pocket still
+  takes them.
+
 ## Permission-aware clipboard history
 
 - **Keep clipboard history** is off by default. Enabling or launching primes
@@ -128,10 +146,21 @@ covers stages 1-4 below. Saved-screenshot clipboard handoff is stage 5, and
 
 ## Store, retention, and combine semantics
 
-- Separate `pockets.json` store; transcript History retention/Insights/
-  webhooks do not apply. Directory is 0700; final and unique same-directory
-  temporary files are 0600, including pre-existing files. Writes serialize,
-  sync the file, rename, and sync the parent directory.
+- SQLite store `clipboard/clips.db` (`clipstore.rs`, schema v1): clips with
+  one Type each, many-to-many tags, Pockets, an empty ciphertext-only Vault
+  table, and a trigram FTS5 index. Directory is 0700, file 0600,
+  `secure_delete` on. Transcript History retention/Insights/webhooks do not
+  apply.
+- An existing `pockets.json` is imported once, re-scanned by the current
+  secret detector, and removed after the import commits. Pinned entries lose
+  their text only to unmistakable credentials (`secrets::is_secret`), never
+  to a contextual guess. An older Mouthpiece
+  therefore sees an empty history after a downgrade.
+- Identical text is one clip (SHA-256): copying it again moves it to the top
+  and keeps its id, tags and Pocket membership. This replaces the earlier
+  rule that equal text stays separate. Secret markers are never hashed.
+- Search needs every word to match; `#word` matches a tag prefix. Types are
+  filtered by the list, not by the search box.
 - Corruption/read/write failures are visible and never converted into an
   empty store that the next write overwrites. Clear/disable/snapshot
   operations use a store epoch so an in-flight snapshot cannot append after
@@ -226,3 +255,40 @@ covers stages 1-4 below. Saved-screenshot clipboard handoff is stage 5, and
 - Rich text, files, arbitrary image restoration, and a floating paste picker.
 - Sensitive plaintext storage/copy, end-to-end encryption, or Keychain-backed
   storage. Each needs an explicit threat model and migration design.
+
+## Phase 3: floating popup
+
+- The popup is a Tauri window converted to a non-activating `NSPanel`
+  (`popup.rs`), built on first use. No new dependency.
+- Clips are copied and pasted by id; the webview never supplies the text.
+- Files are stored as paths. Images are opt-in (`keep_images`), because a
+  picture can't be checked for secrets before it is written; they live
+  unencrypted in `clipboard/images/`, at most 30 unpinned, 25 MiB each.
+- The window asks to be excluded from capture, but macOS 15 and later ignore
+  that for ScreenCaptureKit, so the UI says it can appear in screen shares.
+
+
+## Phase 4: Pockets, Vault, Settings
+
+- Vault (`vault.rs`): AES-256-GCM through `ring`, key in the login Keychain,
+  bound to the clip id. Touch ID is enforced by the app; a biometric Keychain
+  item would need entitlements. Locks after 2 idle minutes. Vault clips have
+  no stored text, survive retention and Clear all, and can't be combined.
+  A keyed fingerprint stops a vaulted value being captured again in the clear.
+- Named Pockets; Paste Combined with a separator; Paste Sequential
+  (`sequence.rs`) watches for Cmd+V rather than taking it over, so a paste
+  chosen from a menu doesn't advance it.
+- Settings keeps configuration only; history is browsed in the popup.
+- Tag toast (`toast.rs`) and drag-out (`mp_window_start_drag`).
+
+## Phase 5: tags, voice, agents
+
+- `ai_tags.rs` (off by default) asks the configured local model for at most
+  three tags from the existing vocabulary plus a starter list; only exact
+  JSON is accepted. Waits until no dictation is running. Suggested tags show
+  a sparkle until kept or removed.
+- `voice.rs`: "tag dev, auth", or a "fix paste" edit applied to the clip and
+  saved as a new one. Uses the same listen path as `mouthpiece listen`.
+- `context.rs`: a Markdown bundle, also an MCP tool `clipboard_context`
+  (off by default). Vault, sensitive, image and secret-looking clips are
+  left out.

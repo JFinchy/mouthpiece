@@ -6,6 +6,10 @@ place with a one-line note.
 
 ## Critical
 
+- [ ] Vault (Touch ID, Keychain), named Pockets, sequential paste, tag toast, drag and drop - see `clipboard-vault-pockets.md`
+- [ ] Floating clipboard popup (option-V): focus, paste into the app in front, full screen, image and file clips - see `clipboard-popup.md`
+- [ ] Region OCR (shift-cmd-O), Auto-OCR, large-image shrinking, Universal Clipboard skip - see `clipboard-ocr-region.md`
+- [ ] Clipboard SQLite store: import of existing history, secrets scrubbed, dedup, Clear all - see `clipboard-sqlite-store.md`
 - [ ] Apple Vision OCR, opt-in clipboard Pockets, pasteboard privacy, likely-secret non-storage, self-copy suppression, Compare pause, shortcut conflicts, and History-lock enforcement - see `ocr-clipboard-pockets.md`
 - [ ] Cohere Nano speech model; Whisper still works beside it in the release build - see `cohere-nano.md`
 - [ ] Last words no longer dropped; Transcribing bar full width when the LLM is off - see `last-words-and-progress-bar.md`
@@ -25,6 +29,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Suggested tags, voice commands on clips, context for agents - see `clipboard-ai-voice-mcp.md`
 - [ ] Long dictations can't vanish: post-stop panic guard, raw transcript saved to History and copied on failure, stop-path log lines - see `long-dictation.md`
 - [ ] Fix paste: edit the last paste by voice, and the Settings → Clipboard catalogue - see `fix-paste.md`
 - [ ] Apple Speech: macOS's on-device model as a speech model choice - see `apple-speech.md`

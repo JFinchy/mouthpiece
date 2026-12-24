@@ -1234,6 +1234,10 @@ function WidgetView() {
       }
       setOverrideMode(null);
     });
+    // Clipboard and OCR feedback: announced only, so it can't end a dictation.
+    const unlistenNotice = listen<{ message: string; error: boolean }>("widget-notice", (e) => {
+      announce(e.payload.message, e.payload.error);
+    });
     const unlistenDiscarded = listen<string>("dictation-discarded", (event) => {
       if (event.payload === "cancelled" && inFlightTranscriptionsRef.current > 0) {
         inFlightTranscriptionsRef.current -= 1;
@@ -1310,6 +1314,7 @@ function WidgetView() {
       unlistenUpdateAvailable.then((f) => f());
       unlistenDevice.then((f) => f());
       unlistenAmbient.then((f) => f());
+      unlistenNotice.then((f) => f());
       unlistenCopied.then((f) => f());
       unlistenDiscarded.then((f) => f());
       unlistenPaused.then((f) => f());

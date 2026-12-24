@@ -6,6 +6,8 @@
 
 import AppKit
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 private let concealedMarkers: Set<String> = [
     "org.nspasteboard.ConcealedType",
@@ -29,6 +31,7 @@ private struct Snapshot: Encodable {
     let text: String?
     let declaredSource: String?
     let remote: Bool
+    let files: [String]?
 }
 
 private func pasteboard(_ name: UnsafePointer<UInt8>?, _ count: Int) -> NSPasteboard? {
@@ -109,7 +112,9 @@ public func mpClipboardSnapshot(
 
         // Exclusion markers are inspected before ANY content read — including
         // the declared-source string — so excluded snapshots carry nothing.
-        func finish(_ status: String, text: String? = nil, declaredSource: String? = nil) -> Bool {
+        func finish(
+            _ status: String, text: String? = nil, declaredSource: String? = nil, files: [String]? = nil
+        ) -> Bool {
             let end = board.changeCount
             let coherent = start == end
             return returnJSON(
@@ -119,7 +124,8 @@ public func mpClipboardSnapshot(
                     status: coherent ? status : "unstable",
                     text: coherent ? text : nil,
                     declaredSource: coherent ? declaredSource : nil,
-                    remote: remote
+                    remote: remote,
+                    files: coherent ? files : nil
                 ), out, outCount)
         }
 
@@ -129,6 +135,18 @@ public func mpClipboardSnapshot(
         let declaredSource = items.count == 1
             ? items[0].string(forType: NSPasteboard.PasteboardType(sourceMarker))
             : nil
+        // Finder puts a file's name on the clipboard as text too, so files
+        // are reported first. Explicit text reads still get the text.
+        if !firstStringFallback {
+            let files = items.compactMap { item -> String? in
+                item.string(forType: NSPasteboard.PasteboardType(fileURLMarker))
+                    .flatMap { URL(string: $0) }
+                    .map { ($0 as NSURL).filePathURL?.path ?? $0.path }
+            }
+            if !files.isEmpty {
+                return finish("files", declaredSource: declaredSource, files: files)
+            }
+        }
         // NSPasteboard.string(forType:) concatenates matching strings across
         // items. Automatic capture restricts itself to one unambiguous item;
         // explicit reads (paste verification, "append clipboard") may fall
@@ -234,10 +252,16 @@ public func mpClipboardReadImage(
         let items = board.pasteboardItems ?? []
         if excluded(items, includeGenerated: true) { return 2 }
         if items.contains(where: { hasMarker($0, fileURLMarker) }) { return 3 }
-        let maxPixels = 24_000_000
-        let maxBytes = 40 * 1024 * 1024
-        // Prefer the raw PNG bytes when present: no decode or re-encode.
-        if let raw = board.data(forType: .png) {
+        // The same outer bounds as VisionOCR.swift, which downscales.
+        let maxPixels = 200_000_000
+        let maxBytes = 100 * 1024 * 1024
+        // Prefer raw PNG or TIFF bytes: no decode or re-encode on this thread.
+        // An oversized TIFF (it's uncompressed) may still fit as PNG below.
+        // Asking for TIFF when there is a PNG makes macOS synthesize one.
+        func tiffBytes() -> Data? {
+            board.data(forType: .tiff).flatMap { $0.count <= maxBytes ? $0 : nil }
+        }
+        if let raw = board.data(forType: .png) ?? tiffBytes() {
             if raw.count > maxBytes { return 5 }
             if let rep = NSBitmapImageRep(data: raw) {
                 let (pixels, overflow) = rep.pixelsWide.multipliedReportingOverflow(by: rep.pixelsHigh)
@@ -271,6 +295,123 @@ public func mpClipboardReadImage(
         else { return 1 }
         if png.count > maxBytes { return 5 }
         return returnBytes(png, out, outCount) ? 0 : 4
+    }
+}
+
+/// Puts files (newline-separated paths) or a PNG on the clipboard. Returns the
+/// new generation, or -1.
+@_cdecl("mp_clipboard_write_media")
+public func mpClipboardWriteMedia(
+    _ boardName: UnsafePointer<UInt8>?,
+    _ boardNameCount: Int,
+    _ bytes: UnsafePointer<UInt8>?,
+    _ count: Int,
+    _ isImage: Bool
+) -> Int {
+    autoreleasepool {
+        guard let board = pasteboard(boardName, boardNameCount), let bytes, count > 0 else { return -1 }
+        let items: [NSPasteboardItem]
+        if isImage {
+            let item = NSPasteboardItem()
+            item.setData(Data(bytes: bytes, count: count), forType: .png)
+            items = [item]
+        } else {
+            items = string(bytes, count).split(separator: "\n").map { path in
+                let item = NSPasteboardItem()
+                let url = URL(fileURLWithPath: String(path))
+                item.setString(url.absoluteString, forType: NSPasteboard.PasteboardType(fileURLMarker))
+                return item
+            }
+        }
+        items.first?.setString("", forType: NSPasteboard.PasteboardType(generatedMarker))
+        board.clearContents()
+        guard board.writeObjects(items) else { return -1 }
+        return board.changeCount
+    }
+}
+
+/// A PNG no larger than `maxEdge` on its long side, plus the original size.
+/// Uses ImageIO only, so it is safe off the main thread.
+@_cdecl("mp_image_preview")
+public func mpImagePreview(
+    _ bytes: UnsafePointer<UInt8>?,
+    _ count: Int,
+    _ maxEdge: Int,
+    _ outSize: UnsafeMutablePointer<UInt64>?,
+    _ out: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
+    _ outCount: UnsafeMutablePointer<Int>?
+) -> Bool {
+    autoreleasepool {
+        guard let bytes, let outSize else { return false }
+        let data = Data(bytes: bytes, count: count)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let width = properties[kCGImagePropertyPixelWidth as String] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight as String] as? Int,
+              width > 0, height > 0, width <= 200_000_000 / height
+        else { return false }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+        ] as CFDictionary
+        guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
+              let png = NSBitmapImageRep(cgImage: small).representation(using: .png, properties: [:])
+        else { return false }
+        outSize[0] = UInt64(width)
+        outSize[1] = UInt64(height)
+        return returnBytes(png, out, outCount)
+    }
+}
+
+private final class DragSource: NSObject, NSDraggingSource {
+    func draggingSession(
+        _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        .copy
+    }
+}
+// Stateless, and only used on the main thread.
+nonisolated(unsafe) private let dragSource = DragSource()
+
+/// Starts dragging text, or newline-separated file paths, out of a window
+/// while the mouse button is still down. Main thread only.
+@_cdecl("mp_window_start_drag")
+public func mpWindowStartDrag(
+    _ window: UnsafeMutableRawPointer,
+    _ bytes: UnsafePointer<UInt8>?,
+    _ count: Int,
+    _ isFiles: Bool
+) {
+    let payload = string(bytes, count)
+    let address = UInt(bitPattern: window)
+    MainActor.assumeIsolated {
+        guard !payload.isEmpty, NSEvent.pressedMouseButtons & 1 != 0,
+              let pointer = UnsafeMutableRawPointer(bitPattern: address)
+        else { return }
+        let window = Unmanaged<NSWindow>.fromOpaque(pointer).takeUnretainedValue()
+        let location = window.mouseLocationOutsideOfEventStream
+        guard let view = window.contentView,
+              let event = NSEvent.mouseEvent(
+                  with: .leftMouseDragged, location: location, modifierFlags: [],
+                  timestamp: ProcessInfo.processInfo.systemUptime,
+                  windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                  clickCount: 1, pressure: 1)
+        else { return }
+        let origin = view.convert(location, from: nil)
+        let frame = NSRect(x: origin.x - 16, y: origin.y - 16, width: 32, height: 32)
+        let writers: [(NSPasteboardWriting, NSImage)] = isFiles
+            ? payload.split(separator: "\n").map { path in
+                let path = String(path)
+                return (NSURL(fileURLWithPath: path), NSWorkspace.shared.icon(forFile: path))
+            }
+            : [(payload as NSString, NSWorkspace.shared.icon(for: .plainText))]
+        let items = writers.map { writer, icon in
+            let item = NSDraggingItem(pasteboardWriter: writer)
+            item.setDraggingFrame(frame, contents: icon)
+            return item
+        }
+        view.beginDraggingSession(with: items, event: event, source: dragSource)
     }
 }
 

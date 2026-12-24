@@ -5,9 +5,30 @@
 
 use std::path::Path;
 
-/// Encoded input bound. The native side independently enforces this and the
-/// 24-megapixel decoded bound before recognition.
-pub const MAX_IMAGE_BYTES: usize = 40 * 1024 * 1024;
+/// Encoded input bound. The native side independently enforces this and a
+/// 200-megapixel decoded bound; anything smaller is downscaled, not refused.
+pub const MAX_IMAGE_BYTES: usize = 100 * 1024 * 1024;
+
+pub const DEFAULT_MAX_EDGE: u32 = 2560;
+pub const MAX_EDGE_RANGE: std::ops::RangeInclusive<u32> = 1440..=3840;
+
+pub fn default_max_edge() -> u32 {
+    DEFAULT_MAX_EDGE
+}
+
+/// The setting can be hand-edited in the config file.
+fn clamp_edge(max_edge: u32) -> u32 {
+    max_edge.clamp(*MAX_EDGE_RANGE.start(), *MAX_EDGE_RANGE.end())
+}
+
+/// Which queue a request joins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lane {
+    /// The user is waiting: a newer request cancels this one.
+    Interactive,
+    /// Region capture and Auto-OCR: each one finishes.
+    Queued,
+}
 
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "heic", "heif", "tif", "tiff", "webp", "bmp", "ico", "icns",
@@ -26,6 +47,30 @@ pub struct OcrResult {
     /// trimmed, spell-corrected or otherwise cleaned up here.
     pub text: String,
     pub source: OcrSource,
+    /// How the image was shrunk, when it was.
+    pub note: Option<String>,
+}
+
+fn size_label(bytes: u64) -> String {
+    match bytes {
+        0..=104_857 => format!("{} KB", bytes.div_ceil(1024)),
+        _ => format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0)),
+    }
+}
+
+/// `stats` is what the native side reports: bytes before and after, then both
+/// sizes in pixels. All zeros means the image was used as it was.
+fn compression_note(stats: [u64; 6], text: &str) -> Option<String> {
+    let [before, after, ..] = stats;
+    (before > 0).then(|| {
+        let words = text.split_whitespace().count();
+        format!(
+            "Compressed {} → {} · {words} {} read",
+            size_label(before),
+            size_label(after),
+            if words == 1 { "word" } else { "words" }
+        )
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -34,6 +79,9 @@ mod ffi {
         pub fn mp_vision_ocr_recognize(
             bytes: *const u8,
             length: usize,
+            max_edge: usize,
+            queued: bool,
+            out_stats: *mut u64,
             out_bytes: *mut *mut u8,
             out_length: *mut usize,
         ) -> bool;
@@ -86,26 +134,41 @@ fn validate_encoded_size(length: usize) -> Result<(), String> {
         return Err("There is no image data to read.".into());
     }
     if length > MAX_IMAGE_BYTES {
-        return Err("That image is larger than 40 MiB.".into());
+        return Err("That image is larger than 100 MiB.".into());
     }
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn recognize_native(bytes: &[u8], source: OcrSource) -> Result<OcrResult, String> {
+fn recognize_native(
+    bytes: &[u8],
+    source: OcrSource,
+    max_edge: u32,
+    lane: Lane,
+) -> Result<OcrResult, String> {
     validate_encoded_size(bytes.len())?;
     let mut pointer = std::ptr::null_mut();
     let mut length = 0usize;
+    let mut stats = [0u64; 6];
     // SAFETY: Swift copies `bytes` before queueing work, so this slice only
     // needs to outlive the blocking call. Both output pointers are valid and
     // the returned allocation immediately becomes NativeBuffer's responsibility.
     let ok = unsafe {
-        ffi::mp_vision_ocr_recognize(bytes.as_ptr(), bytes.len(), &mut pointer, &mut length)
+        ffi::mp_vision_ocr_recognize(
+            bytes.as_ptr(),
+            bytes.len(),
+            max_edge as usize,
+            lane == Lane::Queued,
+            stats.as_mut_ptr(),
+            &mut pointer,
+            &mut length,
+        )
     };
     let output = NativeBuffer { pointer, length };
     let text = output.into_string()?;
     if ok {
-        Ok(OcrResult { text, source })
+        let note = compression_note(stats, &text);
+        Ok(OcrResult { text, source, note })
     } else if text.is_empty() {
         Err("Apple Vision OCR failed without an error message.".into())
     } else {
@@ -113,15 +176,16 @@ fn recognize_native(bytes: &[u8], source: OcrSource) -> Result<OcrResult, String
     }
 }
 
-/// Recognizes encoded image bytes obtained from the clipboard. Vision/ImageIO
-/// validates the content; no filename or MIME-type claim is trusted.
+/// Recognizes encoded image bytes obtained from the clipboard or a screen
+/// region. Vision/ImageIO validates the content; no filename or MIME-type
+/// claim is trusted.
 #[cfg(target_os = "macos")]
-pub fn recognize_bytes(bytes: Vec<u8>) -> Result<OcrResult, String> {
-    recognize_native(&bytes, OcrSource::Clipboard)
+pub fn recognize_bytes(bytes: Vec<u8>, max_edge: u32, lane: Lane) -> Result<OcrResult, String> {
+    recognize_native(&bytes, OcrSource::Clipboard, clamp_edge(max_edge), lane)
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn recognize_bytes(_bytes: Vec<u8>) -> Result<OcrResult, String> {
+pub fn recognize_bytes(_bytes: Vec<u8>, _max_edge: u32, _lane: Lane) -> Result<OcrResult, String> {
     Err("Apple Vision OCR is available only on macOS.".into())
 }
 
@@ -140,7 +204,7 @@ fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
     // Avoid allocating based on an already-oversized file. The bounded read
     // below also catches a file that grows after this metadata check.
     if metadata.len() > MAX_IMAGE_BYTES as u64 {
-        return Err("That image is larger than 40 MiB.".into());
+        return Err("That image is larger than 100 MiB.".into());
     }
 
     let mut bytes = Vec::with_capacity(metadata.len() as usize);
@@ -155,13 +219,18 @@ fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
 /// its encoded contents. ImageIO, not the extension, decides whether it is an
 /// image and reads only its first frame.
 #[cfg(target_os = "macos")]
-pub fn recognize_file(path: impl AsRef<Path>) -> Result<OcrResult, String> {
+pub fn recognize_file(path: impl AsRef<Path>, max_edge: u32) -> Result<OcrResult, String> {
     let bytes = read_image_file(path.as_ref())?;
-    recognize_native(&bytes, OcrSource::File)
+    recognize_native(
+        &bytes,
+        OcrSource::File,
+        clamp_edge(max_edge),
+        Lane::Interactive,
+    )
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn recognize_file(_path: impl AsRef<Path>) -> Result<OcrResult, String> {
+pub fn recognize_file(_path: impl AsRef<Path>, _max_edge: u32) -> Result<OcrResult, String> {
     Err("Apple Vision OCR is available only on macOS.".into())
 }
 
@@ -181,8 +250,9 @@ pub async fn choose_ocr_image(app: tauri::AppHandle) -> Result<Option<OcrResult>
         return Ok(None);
     };
     let path = picked.into_path().map_err(|error| error.to_string())?;
+    let max_edge = crate::config::load(&app).ocr_max_edge;
     // Vision blocks for seconds; keep it off the async runtime thread.
-    tauri::async_runtime::spawn_blocking(move || recognize_file(path))
+    tauri::async_runtime::spawn_blocking(move || recognize_file(path, max_edge))
         .await
         .map_err(|e| format!("OCR task failed: {e}"))?
         .map(Some)
@@ -192,11 +262,14 @@ pub async fn choose_ocr_image(app: tauri::AppHandle) -> Result<Option<OcrResult>
 /// deliberately not converted into an implicit file read by this module.
 #[cfg(target_os = "macos")]
 #[tauri::command(async)]
-pub async fn read_clipboard_image() -> Result<OcrResult, String> {
+pub async fn read_clipboard_image(app: tauri::AppHandle) -> Result<OcrResult, String> {
     let bytes = crate::pasteboard::read_image_bytes()?;
-    tauri::async_runtime::spawn_blocking(move || recognize_bytes(bytes))
-        .await
-        .map_err(|e| format!("OCR task failed: {e}"))?
+    let max_edge = crate::config::load(&app).ocr_max_edge;
+    tauri::async_runtime::spawn_blocking(move || {
+        recognize_bytes(bytes, max_edge, Lane::Interactive)
+    })
+    .await
+    .map_err(|e| format!("OCR task failed: {e}"))?
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -240,7 +313,7 @@ mod tests {
         assert!(validate_encoded_size(1).is_ok());
         assert!(validate_encoded_size(MAX_IMAGE_BYTES).is_ok());
         let error = validate_encoded_size(MAX_IMAGE_BYTES + 1).unwrap_err();
-        assert!(error.contains("40 MiB"), "{error}");
+        assert!(error.contains("100 MiB"), "{error}");
     }
 
     #[test]
@@ -257,6 +330,7 @@ mod tests {
         let result = OcrResult {
             text: "let x = \"a\0b\";\n".into(),
             source: OcrSource::Clipboard,
+            note: None,
         };
         let json = serde_json::to_value(result).unwrap();
         assert_eq!(json["source"], "clipboard");
@@ -324,6 +398,113 @@ mod tests {
         // Sparse on normal macOS test filesystems; importantly this exercises
         // the metadata bound without allocating a 40-MiB Vec in the test.
         file.set_len(MAX_IMAGE_BYTES as u64 + 1).unwrap();
-        assert!(read_image_file(&huge.0).unwrap_err().contains("40 MiB"));
+        assert!(read_image_file(&huge.0).unwrap_err().contains("100 MiB"));
+    }
+
+    #[test]
+    fn compression_note_reports_sizes_and_words_only_when_shrunk() {
+        assert_eq!(compression_note([0; 6], "a b"), None);
+        assert_eq!(
+            compression_note([14_889_779, 1_153_434, 1, 1, 1, 1], "one two  three").unwrap(),
+            "Compressed 14.2 MB → 1.1 MB · 3 words read"
+        );
+        assert!(compression_note([2048, 1024, 1, 1, 1, 1], "one")
+            .unwrap()
+            .ends_with("2 KB → 1 KB · 1 word read"));
+    }
+
+    /// An uncompressed 24-bit BMP with `word` in blocky capitals.
+    #[cfg(target_os = "macos")]
+    fn bmp(width: usize, height: usize, scale: usize, word: &[[u8; 7]]) -> Vec<u8> {
+        let row = (width * 3).div_ceil(4) * 4;
+        let mut out = vec![255u8; 54 + row * height];
+        let size = out.len() as u32;
+        out[..54].fill(0);
+        out[..2].copy_from_slice(b"BM");
+        out[2..6].copy_from_slice(&size.to_le_bytes());
+        out[10..14].copy_from_slice(&54u32.to_le_bytes());
+        out[14..18].copy_from_slice(&40u32.to_le_bytes());
+        out[18..22].copy_from_slice(&(width as i32).to_le_bytes());
+        out[22..26].copy_from_slice(&(-(height as i32)).to_le_bytes());
+        out[26] = 1;
+        out[28] = 24;
+        for (letter, glyph) in word.iter().enumerate() {
+            for (y, bits) in glyph.iter().enumerate() {
+                for x in (0..5).filter(|x| bits & (16 >> x) != 0) {
+                    let left = scale * (2 + letter * 6 + x);
+                    let top = height / 2 - scale * 4 + scale * y;
+                    for line in top..top + scale {
+                        let start = 54 + line * row + left * 3;
+                        out[start..start + scale * 3].fill(0);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[cfg(target_os = "macos")]
+    const HELLO: [[u8; 7]; 5] = [
+        [17, 17, 17, 31, 17, 17, 17],
+        [31, 16, 16, 30, 16, 16, 31],
+        [16, 16, 16, 16, 16, 16, 31],
+        [16, 16, 16, 16, 16, 16, 31],
+        [14, 17, 17, 17, 17, 17, 14],
+    ];
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_large_image_is_downscaled_and_still_read() {
+        // 69 MiB and 24 MP: over both of the old refusal limits.
+        let image = bmp(6000, 4020, 48, &HELLO);
+        assert!(image.len() > 40 * 1024 * 1024);
+        let result = recognize_bytes(image, DEFAULT_MAX_EDGE, Lane::Queued)
+            .expect("recognize a large image");
+        assert!(
+            result.text.to_uppercase().contains("HELLO"),
+            "{}",
+            result.text
+        );
+        let note = result.note.expect("a compression note");
+        assert!(note.starts_with("Compressed 69"), "{note}");
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_small_image_is_left_as_it_is_and_junk_is_refused() {
+        let result = recognize_bytes(bmp(640, 200, 14, &HELLO), DEFAULT_MAX_EDGE, Lane::Queued)
+            .expect("recognize a small image");
+        assert_eq!(result.note, None);
+        assert!(
+            result.text.to_uppercase().contains("HELLO"),
+            "{}",
+            result.text
+        );
+        let junk = recognize_bytes(b"not an image".to_vec(), DEFAULT_MAX_EDGE, Lane::Queued);
+        assert!(junk.unwrap_err().contains("readable image"));
+    }
+
+    /// Sparse text on a shaded panel, in a downscaled image: a contrast
+    /// stretch once flattened this to black.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn text_on_a_shaded_panel_survives_downscaling() {
+        let (width, height) = (3840, 2160);
+        let mut image = bmp(width, height, 14, &HELLO);
+        for y in 700..1460 {
+            for x in 0..width {
+                let at = 54 + y * width * 3 + x * 3;
+                if image[at] == 255 {
+                    image[at..at + 3].fill(170);
+                }
+            }
+        }
+        let result = recognize_bytes(image, DEFAULT_MAX_EDGE, Lane::Queued).expect("recognize");
+        assert!(result.note.is_some());
+        assert!(
+            result.text.to_uppercase().contains("HELLO"),
+            "{:?}",
+            result.text
+        );
     }
 }

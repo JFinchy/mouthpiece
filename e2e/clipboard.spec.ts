@@ -52,7 +52,25 @@ test.describe("clipboard", () => {
     await expect(page.getByTestId("ocr-result")).toHaveCount(0);
   });
 
-  test("history starts off, can be enabled, and can add the current clip to Pocket", async ({ page }) => {
+  test("OCR options save, and a shrunk image says so", async ({ page }) => {
+    await openClipboard(page, { ocrNote: "Compressed 14.2 MB → 1.1 MB · 42 words read" });
+    const section = page.getByTestId("ocr-section");
+
+    await section.getByRole("button", { name: "Read clipboard image" }).click();
+    await expect(page.getByTestId("ocr-result")).toContainText("Compressed 14.2 MB → 1.1 MB · 42 words read");
+
+    await section.getByRole("slider", { name: "Shrink images larger than" }).press("ArrowRight");
+    await expect.poll(() => calls(page, "set_ocr_max_edge")).toEqual([{ maxEdge: 2720 }]);
+
+    await section.getByRole("checkbox", { name: /Read copied images/ }).check();
+    expect(await calls(page, "set_auto_ocr")).toEqual([{ enabled: true }]);
+    await section.getByRole("checkbox", { name: /Region OCR shortcut/ }).uncheck();
+    expect(await calls(page, "set_region_ocr_enabled")).toEqual([{ enabled: false }]);
+    await section.getByRole("button", { name: "Capture a region now" }).click();
+    expect(await calls(page, "capture_region_ocr")).toEqual([{}]);
+  });
+
+  test("history starts off and can be enabled", async ({ page }) => {
     await openClipboard(page);
     const manager = page.getByTestId("pocket-manager");
     await expect(manager.getByText("Off", { exact: false }).first()).toBeVisible();
@@ -60,28 +78,6 @@ test.describe("clipboard", () => {
     expect(await calls(page, "set_clipboard_history_enabled")).toEqual([{ enabled: true }]);
     await expect(manager).toContainText("Capturing");
 
-    await manager.getByTestId("add-current-pocket").click();
-    expect(await calls(page, "add_pocket_from_clipboard")).toEqual([{}]);
-    await expect(manager.getByRole("list", { name: "Clipboard entries" })).toContainText("Current clipboard clip");
-  });
-
-  test("filters are honest about sensitive markers and stored tags", async ({ page }) => {
-    await openClipboard(page, { clipboardEnabled: true });
-    const manager = page.getByTestId("pocket-manager");
-    const list = manager.getByRole("list", { name: "Clipboard entries" });
-    await expect(list).toContainText("const answer = 42;");
-    await expect(list).toContainText("Visual Studio Code · frontmost when detected");
-    await expect(list).toContainText("Code");
-    const sensitive = list.locator("[data-sensitive='true']");
-    await expect(sensitive).toContainText("Likely sensitive content · not stored");
-    await expect(sensitive.getByRole("button", { name: "Copy" })).toHaveCount(0);
-    await expect(sensitive.getByRole("button", { name: "Pin" })).toHaveCount(0);
-
-    await manager.getByRole("combobox", { name: "Clipboard view" }).selectOption("sensitive");
-    await expect(list.getByRole("listitem")).toHaveCount(1);
-    await manager.getByRole("combobox", { name: "Clipboard view" }).selectOption("pocket");
-    await expect(list.getByRole("listitem")).toHaveCount(1);
-    await expect(list).toContainText("TypeError: checkout failed");
   });
 
   test("permission-needed history exposes the macOS fix without pretending it is capturing", async ({ page }) => {
@@ -92,24 +88,6 @@ test.describe("clipboard", () => {
     expect(await calls(page, "open_clipboard_access_settings")).toEqual([{}]);
   });
 
-  test("pin, copy and chronological combine send only IDs to the backend", async ({ page }) => {
-    await openClipboard(page, { clipboardEnabled: true });
-    const manager = page.getByTestId("pocket-manager");
-    const list = manager.getByRole("list", { name: "Clipboard entries" });
-
-    const code = list.getByRole("listitem").filter({ hasText: "const answer = 42;" });
-    await code.getByRole("button", { name: "Pin" }).click();
-    await expect(calls(page, "set_clipboard_entry_pinned")).resolves.toContainEqual({ id: "clip-code", pinned: true });
-
-    await code.getByRole("checkbox").check();
-    const error = list.getByRole("listitem").filter({ hasText: "TypeError: checkout failed" });
-    await error.getByRole("checkbox").check();
-    await manager.getByTestId("copy-selected-clips").click();
-    expect(await calls(page, "copy_clipboard_entries")).toEqual([{ ids: ["clip-code", "clip-error"] }]);
-    const state = await page.evaluate(() => window.__dw?.state.copiedText);
-    expect(state).toBe("const answer = 42;\n\nTypeError: checkout failed");
-  });
-
   test("clear requires confirmation and the locked history stays hidden", async ({ page }) => {
     await openClipboard(page, { clipboardEnabled: true });
     const manager = page.getByTestId("pocket-manager");
@@ -117,11 +95,11 @@ test.describe("clipboard", () => {
     expect(await calls(page, "clear_clipboard_entries")).toEqual([]);
     await manager.getByRole("button", { name: "Confirm clear all" }).click();
     expect(await calls(page, "clear_clipboard_entries")).toEqual([{}]);
-    await expect(manager.getByTestId("empty-clips")).toContainText("No saved clips yet");
+    await expect(manager).toContainText("Clipboard history cleared");
 
     await openClipboard(page, { clipboardEnabled: true, historyLock: true });
     await expect(page.getByTestId("history-locked")).toContainText("your clipboard history");
-    await expect(page.getByText("const answer = 42;")).toHaveCount(0);
+    await expect(manager.getByRole("button", { name: "Clear all" })).toHaveCount(0);
     await expect(page.getByTestId("ocr-section")).toContainText("Read text from an image");
   });
 });

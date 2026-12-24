@@ -1,4 +1,5 @@
 mod agents;
+mod ai_tags;
 mod ai_terms;
 mod ambient;
 mod app_detect;
@@ -11,10 +12,12 @@ mod capture;
 pub mod cli;
 mod cli_server;
 mod clipboard;
+mod clipstore;
 mod cohere;
 mod commit_message;
 mod compare;
 mod config;
+mod context;
 mod corrections;
 mod discard;
 mod doubletap;
@@ -33,6 +36,7 @@ mod live;
 mod llm;
 mod local_llm;
 mod logging;
+mod media;
 mod meeting;
 mod meeting_detect;
 mod mic_permission;
@@ -47,6 +51,7 @@ mod pasteboard;
 mod pauses;
 mod pipeline;
 mod pockets;
+mod popup;
 mod privacy;
 mod project;
 mod punctuation;
@@ -54,6 +59,9 @@ mod readiness;
 mod recording;
 mod rename;
 mod repo_config;
+mod screen_ocr;
+mod secrets;
+mod sequence;
 mod shortcut;
 mod snippets;
 mod sounds;
@@ -64,7 +72,11 @@ mod stt;
 mod syntax;
 mod system_audio;
 mod theme;
+mod toast;
+mod transforms;
 mod undo;
+mod vault;
+mod voice;
 mod voice_isolation;
 mod webhook;
 mod widget;
@@ -410,9 +422,25 @@ pub fn run() {
                     if event.state == PressState::Pressed
                         && app
                             .try_state::<pockets::PocketState>()
-                            .is_some_and(|pockets| pockets.is_pocket_shortcut(triggered))
+                            .is_some_and(|pockets| pockets.owns_hotkey(triggered))
                     {
                         pockets::pocket_hotkey(app, false);
+                        return;
+                    }
+                    if event.state == PressState::Pressed
+                        && app
+                            .try_state::<screen_ocr::ScreenOcrState>()
+                            .is_some_and(|ocr| ocr.is_shortcut(triggered))
+                    {
+                        screen_ocr::capture_region(app);
+                        return;
+                    }
+                    if event.state == PressState::Pressed
+                        && app
+                            .try_state::<popup::PopupState>()
+                            .is_some_and(|popup| popup.is_shortcut(triggered))
+                    {
+                        popup::toggle(app);
                         return;
                     }
                     let state = app.state::<PushToTalkState>();
@@ -481,6 +509,17 @@ pub fn run() {
             ocr::read_clipboard_image,
             ocr::copy_ocr_text,
             ocr::cancel_ocr,
+            screen_ocr::get_ocr_settings,
+            screen_ocr::set_ocr_max_edge,
+            screen_ocr::set_auto_ocr,
+            screen_ocr::set_region_ocr_enabled,
+            screen_ocr::set_region_ocr_shortcut,
+            screen_ocr::capture_region_ocr,
+            popup::get_popup_settings,
+            popup::set_popup_enabled,
+            popup::set_popup_shortcut,
+            popup::show_popup,
+            popup::hide_popup,
             pockets::get_clipboard_settings,
             pockets::set_clipboard_history_enabled,
             pockets::set_clipboard_retention_days,
@@ -493,6 +532,37 @@ pub fn run() {
             pockets::delete_clipboard_entry,
             pockets::clear_clipboard_entries,
             pockets::copy_clipboard_entries,
+            pockets::list_clipboard_tags,
+            pockets::tag_clipboard_entries,
+            pockets::get_clipboard_text,
+            pockets::use_clipboard_entry,
+            pockets::get_clipboard_image,
+            pockets::ocr_clipboard_entry,
+            pockets::quick_look_clipboard_entry,
+            popup::set_keep_images,
+            popup::stop_voice_command,
+            popup::set_ai_tagging,
+            popup::set_agent_clipboard,
+            pockets::copy_context_bundle,
+            pockets::voice_clip_command,
+            vault::get_vault_status,
+            vault::unlock_vault,
+            vault::lock_vault,
+            pockets::save_clipboard_to_vault,
+            pockets::list_pockets,
+            pockets::create_pocket,
+            pockets::delete_pocket,
+            pockets::set_active_pocket,
+            pockets::set_pocket_delimiter,
+            pockets::set_pocket_item,
+            pockets::use_pocket_combined,
+            pockets::start_pocket_sequence,
+            sequence::get_sequence,
+            sequence::stop_sequence,
+            pockets::drag_clipboard_entry,
+            toast::get_toast,
+            toast::hover_toast,
+            toast::hide_toast,
             pockets::get_pocket_shortcut,
             pockets::set_pocket_shortcut,
             compare::get_compare_settings,
@@ -664,6 +734,13 @@ pub fn run() {
             app.manage(agents::init(app.handle(), &saved_config));
             app.manage(pockets::PocketState::new(&saved_config));
             pockets::init(app.handle(), &saved_config);
+            app.manage(screen_ocr::ScreenOcrState::new());
+            screen_ocr::init(app.handle(), &saved_config);
+            app.manage(popup::PopupState::default());
+            app.manage(vault::VaultState::default());
+            app.manage(sequence::SequenceState::default());
+            app.manage(toast::ToastState::default());
+            popup::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));
             if saved_config.double_tap_fn_enabled {

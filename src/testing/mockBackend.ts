@@ -58,11 +58,13 @@ export type Scenario = {
   /// Pocket shortcut registration fails with this message.
   pocketShortcutError?: string;
   ///Saved clips. Defaults to code, a pinned stack trace, and a sensitive marker.
-  clips?: { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[];
+  clips?: { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string; ai?: string[] }[];
   /// What Vision returns for file/clipboard OCR; null means no text found.
   ocrText?: string | null;
   /// OCR command fails with this message.
   ocrError?: string;
+  /// The compression note OCR returns for a downscaled image.
+  ocrNote?: string;
   /// Saved meetings; defaults to one transcribed and one not.
   meetings?: { id: string; title: string; detail: string | null; state: string; text?: string }[];
   /// What Jargon's "Explain it aloud" hears, and the grade the model gives.
@@ -180,6 +182,18 @@ function initialState(scenario: Scenario) {
         tags: ["Sensitive"],
       },
     ]) as { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[],
+    vaultUnlocked: false,
+    activePocket: 1,
+    delimiter: "\n\n",
+    pockets: [] as { id: number; name: string; delimiter: string; items: string[] }[],
+    popup: { enabled: true, keep_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
+    ocr: {
+      max_edge: 2560,
+      auto_ocr: false,
+      region_enabled: true,
+      shortcut: { meta: true, ctrl: false, alt: false, shift: true, code: "KeyO" },
+      shortcut_error: null as string | null,
+    },
     ocrText: scenario.ocrText === undefined ? "function retry() {\n  return true;\n}" : scenario.ocrText,
     copiedText: null as string | null,
     combinedIds: [] as string[],
@@ -270,7 +284,7 @@ function initialState(scenario: Scenario) {
 export function installMockBackend() {
   const scenario = window.__DW_SCENARIO__ ?? {};
   const label = new URLSearchParams(window.location.search).get("window") ?? "widget";
-  mockWindows(label, ...["widget", "settings"].filter((l) => l !== label));
+  mockWindows(label, ...["widget", "settings", "popup", "toast"].filter((l) => l !== label));
 
   const state = initialState(scenario);
   const calls: Call[] = [];
@@ -893,11 +907,11 @@ export function installMockBackend() {
     // OCR + clipboard history/Pockets
     choose_ocr_image: () => {
       if (scenario.ocrError) throw scenario.ocrError;
-      return state.ocrText === null ? { text: "", source: "file" } : { text: state.ocrText, source: "file" };
+      return { text: state.ocrText ?? "", source: "file", note: scenario.ocrNote ?? null };
     },
     read_clipboard_image: () => {
       if (scenario.ocrError) throw scenario.ocrError;
-      return state.ocrText === null ? { text: "", source: "clipboard" } : { text: state.ocrText, source: "clipboard" };
+      return { text: state.ocrText ?? "", source: "clipboard", note: scenario.ocrNote ?? null };
     },
     copy_ocr_text: (args) => {
       if (!String(args.text ?? "")) throw "There is no recognized text to copy.";
@@ -905,6 +919,24 @@ export function installMockBackend() {
       return null;
     },
     cancel_ocr: () => null,
+    get_ocr_settings: () => ({ ...state.ocr, shortcut: { ...state.ocr.shortcut } }),
+    set_ocr_max_edge: (args) => {
+      state.ocr.max_edge = Number(args.maxEdge);
+      return null;
+    },
+    set_auto_ocr: (args) => {
+      state.ocr.auto_ocr = Boolean(args.enabled);
+      return null;
+    },
+    set_region_ocr_enabled: (args) => {
+      state.ocr.region_enabled = Boolean(args.enabled);
+      return null;
+    },
+    set_region_ocr_shortcut: (args) => {
+      state.ocr.shortcut = args.newCfg as typeof state.ocr.shortcut;
+      return state.ocr.shortcut;
+    },
+    capture_region_ocr: () => null,
     copy_text_command: (args) => {
       state.copiedText = String(args.text ?? "");
       return null;
@@ -946,7 +978,7 @@ export function installMockBackend() {
       const clips = state.clips
         .filter((clip) => !query || clip.preview.toLowerCase().includes(query) || clip.tags.join(" ").toLowerCase().includes(query) || (clip.source?.app_name.toLowerCase().includes(query) ?? false) || (clip.source?.bundle_id.toLowerCase().includes(query) ?? false))
         .sort((a, b) => b.created_ms - a.created_ms || a.id.localeCompare(b.id));
-      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags] }));
+      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags], kind: clip.tags[0], labels: clip.tags.slice(1), vault: clip.tags[0] === "Vault", ai: (clip as { ai?: string[] }).ai ?? [] }));
     },
     add_pocket_from_clipboard: () => {
       if (historyLocked()) throw "History is locked.";
@@ -983,6 +1015,127 @@ export function installMockBackend() {
       if (clip.sensitive && args.pinned) throw "Sensitive content can't be pinned.";
       clip.pinned = Boolean(args.pinned);
       return null;
+    },
+    list_clipboard_tags: () => {
+      if (historyLocked()) throw "History is locked.";
+      return [...new Set(state.clips.flatMap((clip) => clip.tags.slice(1)))].sort();
+    },
+    tag_clipboard_entries: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const tag = args.add ? String(args.tag).trim().replace(/^#/, "").toLowerCase() : String(args.tag);
+      for (const clip of state.clips.filter((c) => (args.ids as string[]).includes(c.id))) {
+        const rest = clip.tags.slice(1).filter((t) => t !== tag);
+        clip.tags = [clip.tags[0], ...(args.add ? [...rest, tag] : rest)];
+      }
+      void emit("clipboard-changed", null);
+      return null;
+    },
+    get_clipboard_text: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const text = state.clips.find((c) => c.id === args.id)?.text;
+      if (!text) throw "Sensitive content was not stored and can't be used.";
+      // Only one transform is faked; the real ones are covered in Rust.
+      return args.transform === "flatten" ? text.split(/\s+/).join(" ") : text;
+    },
+    use_clipboard_entry: () => {
+      if (historyLocked()) throw "History is locked.";
+      return null;
+    },
+    set_keep_images: (args) => {
+      state.popup.keep_images = Boolean(args.enabled);
+      return null;
+    },
+    get_clipboard_image: () => {
+      if (historyLocked()) throw "History is locked.";
+      return "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWQNWwAAAABJRU5ErkJggg==";
+    },
+    ocr_clipboard_entry: () => {
+      if (historyLocked()) throw "History is locked.";
+      return "recognized text";
+    },
+    quick_look_clipboard_entry: () => null,
+    get_vault_status: () => ({ unlocked: state.vaultUnlocked }),
+    unlock_vault: () => {
+      state.vaultUnlocked = true;
+      void emit("vault-changed", { unlocked: true });
+      return { unlocked: true };
+    },
+    lock_vault: () => {
+      state.vaultUnlocked = false;
+      void emit("vault-changed", { unlocked: false });
+      return null;
+    },
+    save_clipboard_to_vault: () => null,
+    list_pockets: () => {
+      if (historyLocked()) throw "History is locked.";
+      // The first Pocket mirrors the clips' pinned flag, as in Rust.
+      return [
+        { id: 1, name: "Pocket", delimiter: state.delimiter, active: state.activePocket === 1, items: state.clips.filter((c) => c.pinned).map((c) => c.id) },
+        ...state.pockets.map((p) => ({ ...p, active: state.activePocket === p.id, items: [...p.items] })),
+      ];
+    },
+    create_pocket: (args) => {
+      const id = state.pockets.length + 2;
+      state.pockets.push({ id, name: String(args.name), delimiter: "\n\n", items: [] });
+      state.activePocket = id;
+      return null;
+    },
+    delete_pocket: (args) => {
+      state.pockets = state.pockets.filter((p) => p.id !== args.pocket);
+      state.activePocket = 1;
+      return null;
+    },
+    set_active_pocket: (args) => {
+      state.activePocket = Number(args.pocket);
+      return null;
+    },
+    set_pocket_delimiter: (args) => {
+      state.delimiter = String(args.delimiter);
+      return null;
+    },
+    set_pocket_item: (args) => {
+      const clip = state.clips.find((c) => c.id === args.id);
+      if (!clip) throw "That clip no longer exists.";
+      const pocket = state.pockets.find((p) => p.id === args.pocket);
+      if (!pocket) clip.pinned = Boolean(args.member);
+      else pocket.items = [...pocket.items.filter((i) => i !== clip.id), ...(args.member ? [clip.id] : [])];
+      return null;
+    },
+    use_pocket_combined: () => null,
+    start_pocket_sequence: () => {
+      void emit("sequence-changed", { remaining: 2 });
+      return null;
+    },
+    get_sequence: () => ({ remaining: 0 }),
+    stop_sequence: () => {
+      void emit("sequence-changed", { remaining: 0 });
+      return null;
+    },
+    drag_clipboard_entry: () => null,
+    get_toast: () => ({ id: "clip-code", message: "Added to Pocket", suggestions: ["dev", "sql"] }),
+    hover_toast: () => null,
+    hide_toast: () => null,
+    set_ai_tagging: (args) => {
+      state.popup.ai_tagging = Boolean(args.enabled);
+      return null;
+    },
+    set_agent_clipboard: (args) => {
+      state.popup.agent_clipboard = Boolean(args.enabled);
+      return null;
+    },
+    copy_context_bundle: (args) => (args.ids as string[]).length,
+    voice_clip_command: () => "Tagged #dev",
+    stop_voice_command: () => null,
+    show_popup: () => null,
+    hide_popup: () => null,
+    get_popup_settings: () => ({ ...state.popup, shortcut: { ...state.popup.shortcut } }),
+    set_popup_enabled: (args) => {
+      state.popup.enabled = Boolean(args.enabled);
+      return null;
+    },
+    set_popup_shortcut: (args) => {
+      state.popup.shortcut = args.newCfg as typeof state.popup.shortcut;
+      return state.popup.shortcut;
     },
     delete_clipboard_entry: (args) => {
       if (historyLocked()) throw "History is locked.";

@@ -12,8 +12,13 @@ import Foundation
 import ImageIO
 import Vision
 
-private let maxEncodedBytes = 40 * 1024 * 1024
-private let maxDecodedPixels = 24_000_000
+// Large images are downscaled rather than refused. These two bounds only stop
+// absurd input: a huge file, or a small one that decodes into gigabytes.
+private let maxEncodedBytes = 100 * 1024 * 1024
+private let maxDecodedPixels = 200_000_000
+private let maxRecognizedPixels = 40_000_000
+// Keeps tall or wide captures legible: the short side isn't shrunk below this.
+private let minShortSide = 1440.0
 
 private struct Failure: Error, CustomStringConvertible {
     let description: String
@@ -53,18 +58,60 @@ private func checkPixelCount(width: Int, height: Int) throws {
     }
     let (pixels, overflow) = width.multipliedReportingOverflow(by: height)
     guard !overflow, pixels <= maxDecodedPixels else {
-        throw Failure(description: "That image is larger than 24 megapixels.")
+        throw Failure(description: "That image is larger than 200 megapixels.")
     }
 }
 
 private struct PreparedImage {
     let image: CGImage
     let orientation: CGImagePropertyOrientation
+    /// Zeros unless the image was downscaled.
+    var stats = [UInt64](repeating: 0, count: 6)
+}
+
+/// 1 means the image is used as it is.
+private func downscale(width: Int, height: Int, maxEdge: Int) -> Double {
+    let long = Double(max(width, height))
+    let short = Double(min(width, height))
+    let byEdge = max(Double(maxEdge) / long, min(Double(maxEdge), minShortSide) / short)
+    let byPixels = (Double(maxRecognizedPixels) / (long * short)).squareRoot()
+    return min(1, byEdge, byPixels)
+}
+
+/// Grayscale on white (transparent text would otherwise vanish into black).
+/// No contrast stretch: clipping the darkest pixels turned sparse text on a
+/// shaded panel into a solid black block.
+private func grayOnWhite(_ image: CGImage) throws -> CGImage {
+    let width = image.width
+    let height = image.height
+    guard let context = CGContext(
+        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+    ) else {
+        throw Failure(description: "Couldn't allocate memory to shrink the image.")
+    }
+    let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+    context.setFillColor(gray: 1, alpha: 1)
+    context.fill(bounds)
+    context.interpolationQuality = .high
+    context.draw(image, in: bounds)
+    guard let result = context.makeImage() else {
+        throw Failure(description: "Couldn't shrink the image.")
+    }
+    return result
+}
+
+private func pngSize(_ image: CGImage) -> Int {
+    let data = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil)
+    else { return 0 }
+    CGImageDestinationAddImage(destination, image, nil)
+    return CGImageDestinationFinalize(destination) ? data.length : 0
 }
 
 /// Validates and decodes only frame zero. In particular, a copied file URL
 /// never reaches this function as an image: ImageIO rejects those bytes.
-private func prepareImage(_ data: Data) throws -> PreparedImage {
+private func prepareImage(_ data: Data, maxEdge: Int) throws -> PreparedImage {
     let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
     guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions),
           CGImageSourceGetCount(source) > 0
@@ -88,6 +135,24 @@ private func prepareImage(_ data: Data) throws -> PreparedImage {
         orientation = parsed
     } else {
         orientation = .up
+    }
+
+    let scale = downscale(width: width, height: height, maxEdge: maxEdge)
+    if scale < 1 {
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int((Double(max(width, height)) * scale).rounded()),
+            kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary
+        guard let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
+            throw Failure(description: "The image's first frame couldn't be decoded.")
+        }
+        let gray = try grayOnWhite(small)
+        var prepared = PreparedImage(image: gray, orientation: orientation)
+        prepared.stats = [
+            data.count, pngSize(gray), width, height, gray.width, gray.height,
+        ].map { UInt64($0) }
+        return prepared
     }
 
     let imageOptions = [
@@ -221,23 +286,33 @@ private func orderedText(_ fragments: [Fragment]) -> String {
 }
 
 private final class Coordinator: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "app.mouthpiece.vision-ocr", qos: .userInitiated)
+    private let queue: DispatchQueue
+    /// Whether a newer request cancels older ones. True for what the user is
+    /// waiting on; false for queued background work, which must all finish.
+    private let supersedes: Bool
     private let lock = NSLock()
     private var generation: UInt64 = 0
     private var activeRequest: VNRecognizeTextRequest?
     private var activeGeneration: UInt64?
 
+    init(label: String, qos: DispatchQoS, supersedes: Bool) {
+        queue = DispatchQueue(label: label, qos: qos)
+        self.supersedes = supersedes
+    }
+
     /// Blocks the calling thread, never Vision's serial worker. The Data value
     /// owns a copy of the C input, including while it waits behind older work.
-    func recognize(_ data: Data) throws -> String {
+    func recognize(_ data: Data, maxEdge: Int) throws -> (String, [UInt64]) {
         let ticket = nextGeneration()
         let done = DispatchSemaphore(value: 0)
-        let result = Box<Result<String, Error>>()
+        let result = Box<Result<(String, [UInt64]), Error>>()
         queue.async {
             // Drains ImageIO/Vision temporaries on every request, including
             // malformed input and cancellation paths.
             autoreleasepool {
-                result.value = Result { try self.perform(data, generation: ticket) }
+                result.value = Result {
+                    try self.perform(data, maxEdge: maxEdge, generation: ticket)
+                }
                 done.signal()
             }
         }
@@ -251,8 +326,10 @@ private final class Coordinator: @unchecked Sendable {
     private func nextGeneration() -> UInt64 {
         lock.lock()
         defer { lock.unlock() }
-        generation &+= 1
-        activeRequest?.cancel()
+        if supersedes {
+            generation &+= 1
+            activeRequest?.cancel()
+        }
         return generation
     }
 
@@ -290,16 +367,18 @@ private final class Coordinator: @unchecked Sendable {
         }
     }
 
-    private func perform(_ data: Data, generation ticket: UInt64) throws -> String {
+    private func perform(
+        _ data: Data, maxEdge: Int, generation ticket: UInt64
+    ) throws -> (String, [UInt64]) {
         guard !data.isEmpty else {
             throw Failure(description: "There is no image data to read.")
         }
         guard data.count <= maxEncodedBytes else {
-            throw Failure(description: "That image is larger than 40 MiB.")
+            throw Failure(description: "That image is larger than 100 MiB.")
         }
 
         try checkCurrent(ticket)
-        let prepared = try prepareImage(data)
+        let prepared = try prepareImage(data, maxEdge: maxEdge)
         try checkCurrent(ticket)
 
         let request = VNRecognizeTextRequest()
@@ -354,11 +433,14 @@ private final class Coordinator: @unchecked Sendable {
         // return the old generation's text. UI sequencing remains the final
         // guard for a request submitted just after this linearization point.
         try checkCurrent(ticket)
-        return text
+        return (text, prepared.stats)
     }
 }
 
-private let coordinator = Coordinator()
+private let interactive = Coordinator(
+    label: "app.mouthpiece.vision-ocr", qos: .userInitiated, supersedes: true)
+private let background = Coordinator(
+    label: "app.mouthpiece.vision-ocr.background", qos: .utility, supersedes: false)
 
 private func export(
     _ string: String,
@@ -380,12 +462,19 @@ private func export(
 /// text (possibly empty); on failure it is a UTF-8 error message. Either way,
 /// release it with `mp_vision_ocr_free`. Embedded NULs are preserved.
 ///
+/// Images whose longest side exceeds `maxEdge` are downscaled first, and
+/// `outStats` (six values) receives bytes before and after, then both sizes.
+/// `queued` runs on the lane that newer requests don't cancel.
+///
 /// This function blocks until the request finishes or is superseded. Call it
 /// from a worker thread, not the app's main thread.
 @_cdecl("mp_vision_ocr_recognize")
 public func mpVisionOcrRecognize(
     _ bytes: UnsafePointer<UInt8>?,
     _ length: Int,
+    _ maxEdge: Int,
+    _ queued: Bool,
+    _ outStats: UnsafeMutablePointer<UInt64>?,
     _ outBytes: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
     _ outLength: UnsafeMutablePointer<Int>?
 ) -> Bool {
@@ -408,7 +497,7 @@ public func mpVisionOcrRecognize(
         return finish(.failure(Failure(description: "There is no image data to read.")))
     }
     guard length <= maxEncodedBytes else {
-        return finish(.failure(Failure(description: "That image is larger than 40 MiB.")))
+        return finish(.failure(Failure(description: "That image is larger than 100 MiB.")))
     }
     guard let bytes else {
         return finish(.failure(Failure(description: "The image buffer is missing.")))
@@ -416,13 +505,18 @@ public func mpVisionOcrRecognize(
 
     // Copy before returning control to Rust or enqueueing asynchronous work.
     let data = Data(bytes: bytes, count: length)
-    return finish(Result { try coordinator.recognize(data) })
+    return finish(Result {
+        let (text, stats) = try (queued ? background : interactive)
+            .recognize(data, maxEdge: maxEdge)
+        outStats?.update(from: stats, count: stats.count)
+        return text
+    })
 }
 
 /// Cancels active and queued work without submitting another OCR request.
 @_cdecl("mp_vision_ocr_cancel")
 public func mpVisionOcrCancel() {
-    coordinator.cancel()
+    interactive.cancel()
 }
 
 /// Frees either a text or error buffer returned by `mp_vision_ocr_recognize`.

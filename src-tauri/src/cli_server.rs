@@ -8,6 +8,8 @@
 //!   (the user stops it with their shortcut, as usual) and returns the
 //!   text instead of pasting it. The widget shows the prompt.
 //! - `{"cmd":"vocab_add","terms":["…"]}` and `{"cmd":"vocab_list"}`
+//! - `{"cmd":"clipboard_context","query":"…"}`: clips as Markdown, if the
+//!   user has allowed it. Never Vault clips.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -33,6 +35,8 @@ const AFTER_STOP_WAIT: Duration = Duration::from_secs(120);
 /// caller there's no answer.
 pub struct Capture {
     pub tx: mpsc::Sender<String>,
+    /// Asked for by the clipboard popup, which may stop or drop it.
+    pub popup: bool,
 }
 
 #[derive(Default)]
@@ -60,6 +64,8 @@ struct Request {
     timeout_s: Option<u64>,
     #[serde(default)]
     terms: Vec<String>,
+    #[serde(default)]
+    query: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -150,6 +156,10 @@ fn respond(app: &AppHandle, req: Request, stream: &UnixStream) -> Value {
             Ok(added) => json!({"ok": true, "added": added}),
             Err(err) => json!({"ok": false, "error": err}),
         },
+        "clipboard_context" => match crate::pockets::agent_context(app, req.query.as_deref()) {
+            Ok(text) => json!({"ok": true, "text": text}),
+            Err(err) => json!({"ok": false, "error": err}),
+        },
         "vocab_list" => json!({"ok": true, "terms": crate::config::load(app).vocabulary}),
         other => json!({"ok": false, "error": format!("unknown command {other:?}")}),
     }
@@ -227,6 +237,32 @@ fn listen(
     listen_with(app, prompt, timeout_s, &|| caller_gone(stream))
 }
 
+/// Ends the popup's voice command if it's still recording: `discard` throws
+/// it away. It can never start a recording or touch anyone else's.
+pub fn end_popup_voice(app: &AppHandle, discard: bool) {
+    use crate::capture::{Request, Trigger};
+    let cli = app.state::<CliState>();
+    let ours = {
+        let mut pending = cli.pending.lock().unwrap();
+        let ours = pending.as_ref().is_some_and(|c| c.popup);
+        if ours && discard {
+            pending.take();
+        }
+        ours
+    };
+    if ours {
+        let request = if discard {
+            Request::DiscardDictation
+        } else {
+            Request::StopDictation(Trigger::Button)
+        };
+        // Off the main thread: a starting recording holds the lock while it
+        // waits on the main thread.
+        let app = app.clone();
+        std::thread::spawn(move || crate::recording::request_dictation(&app, request));
+    }
+}
+
 /// Records one dictation and returns its text. Refuses while anything else
 /// is recording, so it never hijacks a dictation the user started.
 /// `caller_gone` says the asker stopped waiting (the recording is then
@@ -236,6 +272,21 @@ pub fn listen_with(
     prompt: Option<String>,
     timeout_s: Option<u64>,
     caller_gone: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    record_answer(app, prompt, timeout_s, caller_gone, false)
+}
+
+/// `listen_with` for the popup's voice commands (see `end_popup_voice`).
+pub fn listen_for_popup(app: &AppHandle, prompt: String) -> Result<String, String> {
+    record_answer(app, Some(prompt), Some(60), &|| false, true)
+}
+
+fn record_answer(
+    app: &AppHandle,
+    prompt: Option<String>,
+    timeout_s: Option<u64>,
+    caller_gone: &dyn Fn() -> bool,
+    popup: bool,
 ) -> Result<String, String> {
     use crate::capture::{CaptureState, Request, Trigger};
     let recording = app.state::<crate::recording::RecordingState>();
@@ -249,7 +300,7 @@ pub fn listen_with(
         if pending.is_some() || !matches!(recording.capture.state(), CaptureState::Idle) {
             return busy();
         }
-        *pending = Some(Capture { tx });
+        *pending = Some(Capture { tx, popup });
     }
     let prompt = clean_prompt(prompt);
     crate::applog!(

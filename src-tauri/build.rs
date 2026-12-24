@@ -80,7 +80,7 @@ fn build_macos_clipboard() {
         "swift/MacosClipboard.swift",
         "MacosClipboard",
         "macos_clipboard",
-        &["AppKit", "Foundation"],
+        &["AppKit", "Foundation", "ImageIO"],
     );
 }
 
