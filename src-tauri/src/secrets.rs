@@ -171,6 +171,7 @@ fn literal(value: &str) -> bool {
         "secret",
         "secretstr",
         "await",
+        "&mut",
         "yield",
         "match",
         "typeof",
@@ -179,6 +180,7 @@ fn literal(value: &str) -> bool {
         "include",
     ];
     if NOT_VALUES.contains(&lower.as_str())
+        || NOT_VALUES.contains(&lower.trim_start_matches('('))
         || lower.starts_with("your-")
         || lower.starts_with("your_")
         || lower.ends_with("-secret")
@@ -194,7 +196,10 @@ fn literal(value: &str) -> bool {
         Regex::new(concat!(
             r"^(?:\$[({]|\$[A-Z_][A-Z0-9_]*$|\$[a-z_]+$|\$env:|<[^>]*>?$|\{\{|\{[^}]*\}$",
             r"|%[A-Za-z_]+%$|--[a-z])",
-            r#"|^[A-Za-z_][\w.]*\((?:$|["')\[{]|[A-Za-z_$][\w.]*(?:$|[),(.]))"#,
+            r#"|^[A-Za-z_][\w.]*\((?:$|["')\[{(&*]|[A-Za-z_$][\w.]*(?:$|[),(.=])|\d+\)(?:$|[.;,?)\[]))"#,
+            // Paths and member chains: `a::b`, `$a->b`, `a.b?.c`, `$_POST[..]`.
+            r"|^\$?[A-Za-z_]\w*(?:\.\w+)*(?:::|->|\?\.)\$?[A-Za-z_]",
+            r"|^\$[A-Za-z_]\w*\[",
             r"|^[A-Za-z_][\w.]*\[",
             r"|^[A-Za-z_]+<",
             r"|^[a-z_][A-Za-z_]*(?:\.[A-Za-z_]+)+$",
@@ -207,7 +212,8 @@ fn literal(value: &str) -> bool {
         && words(value)
             .iter()
             .any(|w| matches!(w.as_str(), "password" | "token" | "secret" | "key"));
-    !code.is_match(value) && !variable
+    // References and dereferences: `&self.token`, `*self.peek()`.
+    !code.is_match(value.trim_start_matches(['&', '*', '('])) && !variable
 }
 
 /// `name = value`, `name: value`, `"name": "value"`, `define('name', 'value')`.
@@ -238,7 +244,9 @@ fn assigned(text: &str) -> bool {
 fn assignment_is_secret(text: &str, found: &Captures) -> bool {
     let name = &found["name"];
     let value = &found["value"];
-    if !names_a_secret(name) || !literal(value) {
+    // `Token::new` is a path, not a name and a value.
+    let path = &found["sep"] == ":" && value.starts_with(':');
+    if path || !names_a_secret(name) || !literal(value) {
         return false;
     }
     let quoted = value.starts_with(['"', '\'']);
@@ -469,6 +477,23 @@ mod tests {
             "git commit -m \"rotate the token\"",
             "primary_key = id_column",
             "const token = await auth.getToken();",
+            "let token = Token::new();",
+            "let password = String::new();",
+            "let token = std::env::var(\"GITHUB_TOKEN\")?;",
+            "let password = rpassword::read_password()?;",
+            "let token = &self.token;",
+            "let token = &tokens[0];",
+            "let token = *self.peek();",
+            "let token = &mut self.token;",
+            "const token = (await getSession()).token;",
+            "const token = req.headers.authorization?.split(' ')[1]",
+            "const token = useAuthStore((s) => s.token)",
+            "const secret = crypto.randomBytes(32).toString('hex')",
+            "$password = $request->input('password');",
+            "$token = $_POST['token'];",
+            "'password' => Hash::make($request->password),",
+            "password = forms.CharField(widget=forms.PasswordInput)",
+            "password = models.CharField(max_length=128)",
             "token = tokens[i]",
             "const token = new TokenStream(input);",
             "ASIAPACIFICSOUTHEAST",
