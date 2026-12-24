@@ -146,6 +146,9 @@ pub struct ClipView {
     pinned: bool,
     sensitive: bool,
     tags: Vec<String>,
+    /// The Type on its own, and the descriptor tags without it.
+    kind: String,
+    labels: Vec<String>,
 }
 
 impl ClipView {
@@ -161,7 +164,9 @@ impl ClipView {
         } else {
             type_label(&clip.kind)
         };
-        let mut tags = vec![label.to_string()];
+        let kind = label.to_string();
+        let labels = clip.tags.clone();
+        let mut tags = vec![kind.clone()];
         tags.extend(clip.tags);
         Self {
             id: clip.id,
@@ -175,8 +180,36 @@ impl ClipView {
             pinned: clip.pinned,
             sensitive: clip.sensitive,
             tags,
+            kind,
+            labels,
         }
     }
+}
+
+/// `#SQL query` → `sql-query`.
+fn tag_name(raw: &str) -> Result<String, String> {
+    let name = raw
+        .trim()
+        .trim_start_matches('#')
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join("-");
+    let valid = !name.is_empty()
+        && name.chars().count() <= 32
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_');
+    if !valid {
+        return Err("Tags are up to 32 letters, numbers, - or _.".to_string());
+    }
+    // Accepting these now would suggest the clip is protected. It isn't yet.
+    if ["key", "password", "token"].contains(&name.as_str()) {
+        return Err(format!(
+            "#{name} is reserved for the Vault, which isn't built yet."
+        ));
+    }
+    Ok(name)
 }
 
 fn type_label(kind: &str) -> &'static str {
@@ -866,6 +899,68 @@ pub fn list_clipboard_entries(
     Ok(clips.into_iter().map(ClipView::from_clip).collect())
 }
 
+#[tauri::command(async)]
+pub fn list_clipboard_tags(app: AppHandle) -> Result<Vec<String>, String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    with_store(&app, |tx| tx.tag_names())
+}
+
+#[tauri::command(async)]
+pub fn tag_clipboard_entries(
+    app: AppHandle,
+    ids: Vec<String>,
+    tag: String,
+    add: bool,
+) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    // Removing must work for any existing tag, reserved or not.
+    let name = if add { tag_name(&tag)? } else { tag };
+    mutate(&app, |tx| tx.set_tag(&ids, &name, add))
+}
+
+/// The stored text of a clip, after a transform if one is named.
+fn clip_text(
+    app: &AppHandle,
+    id: &str,
+    transform: Option<crate::transforms::Transform>,
+) -> Result<String, String> {
+    crate::privacy::require_history_unlocked(app)?;
+    let clip = with_store(app, |tx| tx.get(id))?.ok_or("That clip no longer exists.")?;
+    let text = clip
+        .body
+        .ok_or("Sensitive content was not stored and can't be used.")?;
+    match transform {
+        Some(transform) => crate::transforms::apply(transform, &text),
+        None => Ok(text),
+    }
+}
+
+/// Full text for the inspector; the list only carries a bounded preview.
+#[tauri::command(async)]
+pub fn get_clipboard_text(
+    app: AppHandle,
+    id: String,
+    transform: Option<crate::transforms::Transform>,
+) -> Result<String, String> {
+    clip_text(&app, &id, transform)
+}
+
+/// Copies a clip, or pastes it into the app in front after closing the popup.
+/// The webview names the clip and never supplies the text.
+#[tauri::command(async)]
+pub fn use_clipboard_entry(
+    app: AppHandle,
+    id: String,
+    transform: Option<crate::transforms::Transform>,
+    paste: bool,
+) -> Result<(), String> {
+    let text = clip_text(&app, &id, transform)?;
+    if !paste {
+        return crate::paste::copy_text(&text);
+    }
+    crate::popup::paste_into_front_app(&app, &text)
+}
+
 #[derive(Serialize)]
 pub struct PocketAction {
     status: String,
@@ -1098,6 +1193,14 @@ mod tests {
         let result = preview(&text);
         assert_eq!(result.chars().count(), PREVIEW_CHARS + 1);
         assert!(result.ends_with('…'));
+    }
+
+    #[test]
+    fn tag_names_are_tidied_and_vault_names_are_refused() {
+        assert_eq!(tag_name(" #SQL  Query ").unwrap(), "sql-query");
+        for bad in ["", "#", "a b!", "Password", "#token", &"x".repeat(33)] {
+            assert!(tag_name(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

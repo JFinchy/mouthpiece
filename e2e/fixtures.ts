@@ -18,7 +18,7 @@ export const test = base.extend<{ consoleErrors: string[] }>({
 
 export { expect };
 
-export async function open(page: Page, window: "widget" | "settings", scenario: Scenario = {}) {
+export async function open(page: Page, window: "widget" | "settings" | "popup", scenario: Scenario = {}) {
   await page.addInitScript((s) => {
     window.__DW_SCENARIO__ = s;
   }, scenario);

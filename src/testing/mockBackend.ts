@@ -182,6 +182,7 @@ function initialState(scenario: Scenario) {
         tags: ["Sensitive"],
       },
     ]) as { id: string; created_ms: number; preview: string; source: { app_name: string; bundle_id: string; declared: boolean } | null; pinned: boolean; sensitive: boolean; tags: string[]; text?: string }[],
+    popup: { enabled: true, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
     ocr: {
       max_edge: 2560,
       auto_ocr: false,
@@ -279,7 +280,7 @@ function initialState(scenario: Scenario) {
 export function installMockBackend() {
   const scenario = window.__DW_SCENARIO__ ?? {};
   const label = new URLSearchParams(window.location.search).get("window") ?? "widget";
-  mockWindows(label, ...["widget", "settings"].filter((l) => l !== label));
+  mockWindows(label, ...["widget", "settings", "popup"].filter((l) => l !== label));
 
   const state = initialState(scenario);
   const calls: Call[] = [];
@@ -973,7 +974,7 @@ export function installMockBackend() {
       const clips = state.clips
         .filter((clip) => !query || clip.preview.toLowerCase().includes(query) || clip.tags.join(" ").toLowerCase().includes(query) || (clip.source?.app_name.toLowerCase().includes(query) ?? false) || (clip.source?.bundle_id.toLowerCase().includes(query) ?? false))
         .sort((a, b) => b.created_ms - a.created_ms || a.id.localeCompare(b.id));
-      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags] }));
+      return clips.map(({ text: _text, ...clip }) => ({ ...clip, source: clip.source ? { ...clip.source } : null, tags: [...clip.tags], kind: clip.tags[0], labels: clip.tags.slice(1) }));
     },
     add_pocket_from_clipboard: () => {
       if (historyLocked()) throw "History is locked.";
@@ -1010,6 +1011,42 @@ export function installMockBackend() {
       if (clip.sensitive && args.pinned) throw "Sensitive content can't be pinned.";
       clip.pinned = Boolean(args.pinned);
       return null;
+    },
+    list_clipboard_tags: () => {
+      if (historyLocked()) throw "History is locked.";
+      return [...new Set(state.clips.flatMap((clip) => clip.tags.slice(1)))].sort();
+    },
+    tag_clipboard_entries: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const tag = args.add ? String(args.tag).trim().replace(/^#/, "").toLowerCase() : String(args.tag);
+      for (const clip of state.clips.filter((c) => (args.ids as string[]).includes(c.id))) {
+        const rest = clip.tags.slice(1).filter((t) => t !== tag);
+        clip.tags = [clip.tags[0], ...(args.add ? [...rest, tag] : rest)];
+      }
+      void emit("clipboard-changed", null);
+      return null;
+    },
+    get_clipboard_text: (args) => {
+      if (historyLocked()) throw "History is locked.";
+      const text = state.clips.find((c) => c.id === args.id)?.text;
+      if (!text) throw "Sensitive content was not stored and can't be used.";
+      // Only one transform is faked; the real ones are covered in Rust.
+      return args.transform === "flatten" ? text.split(/\s+/).join(" ") : text;
+    },
+    use_clipboard_entry: () => {
+      if (historyLocked()) throw "History is locked.";
+      return null;
+    },
+    show_popup: () => null,
+    hide_popup: () => null,
+    get_popup_settings: () => ({ ...state.popup, shortcut: { ...state.popup.shortcut } }),
+    set_popup_enabled: (args) => {
+      state.popup.enabled = Boolean(args.enabled);
+      return null;
+    },
+    set_popup_shortcut: (args) => {
+      state.popup.shortcut = args.newCfg as typeof state.popup.shortcut;
+      return state.popup.shortcut;
     },
     delete_clipboard_entry: (args) => {
       if (historyLocked()) throw "History is locked.";

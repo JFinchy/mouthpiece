@@ -48,6 +48,7 @@ mod pasteboard;
 mod pauses;
 mod pipeline;
 mod pockets;
+mod popup;
 mod privacy;
 mod project;
 mod punctuation;
@@ -67,6 +68,7 @@ mod stt;
 mod syntax;
 mod system_audio;
 mod theme;
+mod transforms;
 mod undo;
 mod voice_isolation;
 mod webhook;
@@ -426,6 +428,14 @@ pub fn run() {
                         screen_ocr::capture_region(app);
                         return;
                     }
+                    if event.state == PressState::Pressed
+                        && app
+                            .try_state::<popup::PopupState>()
+                            .is_some_and(|popup| popup.is_shortcut(triggered))
+                    {
+                        popup::toggle(app);
+                        return;
+                    }
                     let state = app.state::<PushToTalkState>();
                     let cfg = state.current.lock().unwrap().clone();
                     if let Ok(expected) = shortcut::to_shortcut(&cfg) {
@@ -498,6 +508,11 @@ pub fn run() {
             screen_ocr::set_region_ocr_enabled,
             screen_ocr::set_region_ocr_shortcut,
             screen_ocr::capture_region_ocr,
+            popup::get_popup_settings,
+            popup::set_popup_enabled,
+            popup::set_popup_shortcut,
+            popup::show_popup,
+            popup::hide_popup,
             pockets::get_clipboard_settings,
             pockets::set_clipboard_history_enabled,
             pockets::set_clipboard_retention_days,
@@ -510,6 +525,10 @@ pub fn run() {
             pockets::delete_clipboard_entry,
             pockets::clear_clipboard_entries,
             pockets::copy_clipboard_entries,
+            pockets::list_clipboard_tags,
+            pockets::tag_clipboard_entries,
+            pockets::get_clipboard_text,
+            pockets::use_clipboard_entry,
             pockets::get_pocket_shortcut,
             pockets::set_pocket_shortcut,
             compare::get_compare_settings,
@@ -683,6 +702,8 @@ pub fn run() {
             pockets::init(app.handle(), &saved_config);
             app.manage(screen_ocr::ScreenOcrState::new());
             screen_ocr::init(app.handle(), &saved_config);
+            app.manage(popup::PopupState::default());
+            popup::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));
             if saved_config.double_tap_fn_enabled {

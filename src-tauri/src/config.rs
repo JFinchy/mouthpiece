@@ -233,6 +233,11 @@ pub struct AppConfig {
     /// entries are bounded separately and kept until deleted.
     #[serde(default = "crate::pockets::default_retention_days")]
     pub clipboard_retention_days: u32,
+    /// The floating clipboard popup's shortcut: on by default, ⌥V.
+    #[serde(default = "default_true")]
+    pub popup_enabled: bool,
+    #[serde(default)]
+    pub popup_shortcut: Option<ShortcutConfig>,
     /// Images whose longest side exceeds this are downscaled before OCR.
     #[serde(default = "crate::ocr::default_max_edge")]
     pub ocr_max_edge: u32,
@@ -332,6 +337,8 @@ impl Default for AppConfig {
             clipboard_history_enabled: false,
             clipboard_retention_days: crate::pockets::default_retention_days(),
             pocket_shortcut: None,
+            popup_enabled: true,
+            popup_shortcut: None,
             ocr_max_edge: crate::ocr::DEFAULT_MAX_EDGE,
             auto_ocr: false,
             region_ocr_enabled: true,

@@ -239,8 +239,11 @@ public func mpClipboardReadImage(
         let maxBytes = 100 * 1024 * 1024
         // Prefer raw PNG or TIFF bytes: no decode or re-encode on this thread.
         // An oversized TIFF (it's uncompressed) may still fit as PNG below.
-        let tiffBytes = board.data(forType: .tiff).flatMap { $0.count <= maxBytes ? $0 : nil }
-        if let raw = board.data(forType: .png) ?? tiffBytes {
+        // Asking for TIFF when there is a PNG makes macOS synthesize one.
+        func tiffBytes() -> Data? {
+            board.data(forType: .tiff).flatMap { $0.count <= maxBytes ? $0 : nil }
+        }
+        if let raw = board.data(forType: .png) ?? tiffBytes() {
             if raw.count > maxBytes { return 5 }
             if let rep = NSBitmapImageRep(data: raw) {
                 let (pixels, overflow) = rep.pixelsWide.multipliedReportingOverflow(by: rep.pixelsHigh)

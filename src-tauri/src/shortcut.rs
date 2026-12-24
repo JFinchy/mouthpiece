@@ -96,6 +96,7 @@ pub enum Owner {
     AgentReply,
     Pocket,
     RegionOcr,
+    Popup,
 }
 
 /// One collision check for every persistent shortcut owner, plus the Escape
@@ -145,6 +146,13 @@ pub fn validate_shortcut_available(
             }
         }
     }
+    if owner != Owner::Popup {
+        if let Some(popup) = app.try_state::<crate::popup::PopupState>() {
+            if popup.is_shortcut(&candidate) {
+                return Err("That clashes with the clipboard popup shortcut.".to_string());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -154,6 +162,10 @@ pub fn register_pocket(app: &AppHandle, cfg: &ShortcutConfig) -> Result<(), Stri
 
 pub fn register_region_ocr(app: &AppHandle, cfg: &ShortcutConfig) -> Result<(), String> {
     register_owned(app, cfg, Owner::RegionOcr, "Region OCR")
+}
+
+pub fn register_popup(app: &AppHandle, cfg: &ShortcutConfig) -> Result<(), String> {
+    register_owned(app, cfg, Owner::Popup, "Clipboard popup")
 }
 
 fn register_owned(

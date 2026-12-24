@@ -559,6 +559,44 @@ impl Tx<'_> {
         self.add_to_pocket(rowid)
     }
 
+    /// Adds or removes one tag on several clips.
+    pub fn set_tag(&self, ids: &[String], name: &str, add: bool) -> Result<(), String> {
+        for id in ids {
+            let rowid: i64 = self
+                .0
+                .query_row("SELECT rowid FROM clips WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                })
+                .optional()
+                .map_err(db_error)?
+                .ok_or("A selected clip no longer exists. Refresh and try again.")?;
+            if add {
+                self.tag_row(rowid, name, "user")?;
+            } else {
+                self.0
+                    .execute(
+                        "DELETE FROM clip_tags WHERE clip_rowid = ?1
+                           AND tag_id IN (SELECT id FROM tags WHERE name = ?2)",
+                        params![rowid, name],
+                    )
+                    .map_err(db_error)?;
+            }
+        }
+        self.drop_unused_tags()
+    }
+
+    pub fn tag_names(&self) -> Result<Vec<String>, String> {
+        let mut statement = self
+            .0
+            .prepare("SELECT name FROM tags ORDER BY name")
+            .map_err(db_error)?;
+        let names = statement
+            .query_map([], |row| row.get(0))
+            .and_then(Iterator::collect)
+            .map_err(db_error)?;
+        Ok(names)
+    }
+
     pub fn delete(&self, id: &str) -> Result<(), String> {
         match self
             .0
@@ -795,6 +833,31 @@ mod tests {
         db.transaction(|tx| tx.save(clip("héllo\0🦀  \r\n", 1)))
             .unwrap();
         assert_eq!(bodies(&mut db, ""), ["héllo\0🦀  \r\n"]);
+    }
+
+    #[test]
+    fn tags_are_added_and_removed_across_clips() {
+        let temp = Temp::new();
+        let mut db = temp.db();
+        let ids = db
+            .transaction(|tx| {
+                Ok(vec![
+                    tx.save(clip("one", 1))?.id,
+                    tx.save(clip("two", 2))?.id,
+                ])
+            })
+            .unwrap();
+        db.transaction(|tx| tx.set_tag(&ids, "sql", true)).unwrap();
+        assert_eq!(bodies(&mut db, "#sql").len(), 2);
+        db.transaction(|tx| tx.set_tag(&ids[..1], "SQL", false))
+            .unwrap();
+        assert_eq!(bodies(&mut db, "#sql"), ["two"]);
+        db.transaction(|tx| tx.set_tag(&ids, "sql", false)).unwrap();
+        assert!(db.transaction(|tx| tx.tag_names()).unwrap().is_empty());
+        // One missing id changes nothing.
+        let bad = vec![ids[0].clone(), "gone".to_string()];
+        assert!(db.transaction(|tx| tx.set_tag(&bad, "x", true)).is_err());
+        assert!(bodies(&mut db, "#x").is_empty());
     }
 
     #[test]

@@ -1,0 +1,486 @@
+// The floating clipboard popup (⌥V). Keyboard first: the search box keeps
+// focus and the arrows move through the list beneath it. Clip text stays in
+// Rust for copy and paste; this view only names the clip.
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { applyTheme, type ThemeId } from "./theme";
+import { LockedHistory, useHistoryLock } from "./settings/sections/privacy";
+
+type Clip = {
+  id: string;
+  created_ms: number;
+  preview: string;
+  source: { app_name: string } | null;
+  pinned: boolean;
+  sensitive: boolean;
+  kind: string;
+  labels: string[];
+};
+
+type Transform = "pretty_json" | "strip_ansi" | "decode" | "code_fence" | "flatten";
+
+const TRANSFORMS: { id: Transform; label: string }[] = [
+  { id: "pretty_json", label: "Pretty-print JSON" },
+  { id: "strip_ansi", label: "Strip ANSI codes" },
+  { id: "decode", label: "Decode Base64 / JWT" },
+  { id: "code_fence", label: "Wrap in code fence" },
+  { id: "flatten", label: "Flatten to one line" },
+];
+
+const TYPES = ["Code", "Command", "JSON", "Text", "URL", "OCR"];
+const MONO = new Set(["Code", "Command", "JSON", "URL"]);
+const DENSITY_KEY = "popup-density";
+
+function age(ms: number): string {
+  const minutes = Math.max(0, Math.floor((Date.now() - ms) / 60_000));
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`;
+  return `${Math.floor(minutes / 1440)}d`;
+}
+
+function TagInput({ onAdd, id }: { onAdd: (tag: string) => void; id: string }) {
+  const [value, setValue] = useState("");
+  return (
+    <input
+      id={id}
+      data-tag-input
+      list="popup-tags"
+      className="input input-bordered input-xs w-32"
+      placeholder="+ add tag"
+      aria-label="Add tag"
+      value={value}
+      onChange={(event) => setValue(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && value.trim()) {
+          onAdd(value);
+          setValue("");
+        }
+      }}
+    />
+  );
+}
+
+export default function PopupView() {
+  const lock = useHistoryLock();
+  const locked = lock.status?.locked ?? true;
+  const [clips, setClips] = useState<Clip[]>([]);
+  const [allTags, setAllTags] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState("all");
+  const [tag, setTag] = useState("all");
+  const [slim, setSlim] = useState(() => localStorage.getItem(DENSITY_KEY) === "slim");
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [tab, setTab] = useState<"preview" | "pocket">("preview");
+  const [text, setText] = useState<{ id: string; value: string } | null>(null);
+  const [transformed, setTransformed] = useState<{ transform: Transform; value: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const anchor = useRef(0);
+  const request = useRef(0);
+  const search = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(() => {
+    const sequence = ++request.current;
+    Promise.all([
+      invoke<Clip[]>("list_clipboard_entries", { query: query || null }),
+      invoke<string[]>("list_clipboard_tags"),
+    ])
+      .then(([next, tags]) => {
+        if (sequence !== request.current) return;
+        setClips(next);
+        setAllTags(tags);
+        setSelected((current) => new Set([...current].filter((id) => next.some((c) => c.id === id))));
+      })
+      .catch((err) => {
+        if (sequence === request.current) setMessage(String(err));
+      });
+  }, [query]);
+
+  useEffect(() => {
+    invoke<ThemeId>("get_theme").then(applyTheme).catch(console.error);
+    const unlisten = listen<ThemeId>("theme-changed", (e) => applyTheme(e.payload));
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (locked) {
+      request.current += 1;
+      setClips([]);
+      setAllTags([]);
+      setSelected(new Set());
+      setText(null);
+      setTransformed(null);
+      return;
+    }
+    load();
+    const unlisten = listen("clipboard-changed", load);
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, [locked, load]);
+
+  // Each time it opens, start from the newest clip with an empty search.
+  useEffect(() => {
+    const unlisten = listen("popup-shown", () => {
+      setQuery("");
+      setType("all");
+      setTag("all");
+      setSelected(new Set());
+      setBulkOpen(false);
+      setTab("preview");
+      setActiveId(null);
+      setMessage(null);
+      search.current?.focus();
+      if (!locked) load();
+    });
+    return () => {
+      unlisten.then((stop) => stop());
+    };
+  }, [load, locked]);
+
+  const visible = clips.filter((clip) => {
+    if (type === "OCR") {
+      if (clip.kind !== "OCR" && !clip.labels.includes("ocr")) return false;
+    } else if (type !== "all" && clip.kind !== type) return false;
+    return tag === "all" || clip.labels.includes(tag);
+  });
+  const active = visible.find((clip) => clip.id === activeId) ?? visible[0] ?? null;
+  const chosen = visible.filter((clip) => selected.has(clip.id));
+  const pocket = clips.filter((clip) => clip.pinned);
+  const activeTextId = active && !active.sensitive ? active.id : null;
+  const fullText = text && text.id === activeTextId ? text.value : null;
+
+  useEffect(() => {
+    setTransformed(null);
+    if (!activeTextId) return;
+    let stale = false;
+    invoke<string>("get_clipboard_text", { id: activeTextId })
+      .then((value) => !stale && setText({ id: activeTextId, value }))
+      .catch((err) => !stale && setMessage(String(err)));
+    return () => {
+      stale = true;
+    };
+  }, [activeTextId]);
+
+  useEffect(() => {
+    if (active) document.getElementById(`clip-${active.id}`)?.scrollIntoView({ block: "nearest" });
+  }, [active?.id]);
+
+  function run(action: () => Promise<unknown>) {
+    setMessage(null);
+    action().catch((err) => setMessage(String(err)));
+  }
+
+  function use(clip: Clip | null, paste: boolean, transform: Transform | null = null) {
+    if (!clip || clip.sensitive) return;
+    run(async () => {
+      await invoke("use_clipboard_entry", { id: clip.id, transform, paste });
+      if (!paste) setMessage("Copied");
+    });
+  }
+
+  function setTagOn(ids: string[], name: string, add: boolean) {
+    run(async () => {
+      await invoke("tag_clipboard_entries", { ids, tag: name, add });
+      load();
+    });
+  }
+
+  function togglePocket(clip: Clip | null) {
+    if (!clip || clip.sensitive) return;
+    run(async () => {
+      await invoke("set_clipboard_entry_pinned", { id: clip.id, pinned: !clip.pinned });
+      load();
+    });
+  }
+
+  function toggleDensity() {
+    setSlim((current) => {
+      localStorage.setItem(DENSITY_KEY, current ? "comfortable" : "slim");
+      return !current;
+    });
+  }
+
+  function toggleSelected(id: string) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  function clickRow(event: React.MouseEvent, clip: Clip, index: number) {
+    if (event.shiftKey) {
+      const [from, to] = [Math.min(anchor.current, index), Math.max(anchor.current, index)];
+      setSelected((current) => new Set([...current, ...visible.slice(from, to + 1).map((c) => c.id)]));
+    } else if (event.metaKey) {
+      toggleSelected(clip.id);
+    }
+    if (!event.shiftKey) anchor.current = index;
+    setActiveId(clip.id);
+    setTab("preview");
+  }
+
+  function escape() {
+    if (bulkOpen) setBulkOpen(false);
+    else if (selected.size) setSelected(new Set());
+    else if (transformed) setTransformed(null);
+    else if (query) setQuery("");
+    else run(() => invoke("hide_popup"));
+  }
+
+  // Re-bound each render so it always sees the current list.
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        escape();
+        return;
+      }
+      if (locked || target.hasAttribute("data-tag-input") || target.tagName === "SELECT") return;
+      const command = event.metaKey;
+      if (command && /^[1-9]$/.test(event.key)) {
+        event.preventDefault();
+        use(visible[Number(event.key) - 1] ?? null, true);
+      } else if (command && event.key.toLowerCase() === "d") {
+        event.preventDefault();
+        toggleDensity();
+      } else if (command && event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        if (chosen.length >= 2) setBulkOpen((open) => !open);
+        else {
+          setTab("preview");
+          setTimeout(() => document.getElementById("inline-tag")?.focus(), 0);
+        }
+      } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        const at = active ? visible.indexOf(active) : -1;
+        const next = visible[at + (event.key === "ArrowDown" ? 1 : -1)];
+        if (next) setActiveId(next.id);
+      } else if (event.key === "Enter" && target.tagName !== "BUTTON") {
+        event.preventDefault();
+        // Shift pastes without terminal colour codes.
+        use(active, true, event.shiftKey ? "strip_ansi" : null);
+      } else if (event.key === " " && !query && target.tagName !== "BUTTON") {
+        event.preventDefault();
+        togglePocket(active);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  const bulkTags = [...new Set([...allTags, ...chosen.flatMap((c) => c.labels)])].sort();
+
+  function chips(clip: Clip) {
+    return clip.labels.map((label) => (
+      <span key={label} className="badge badge-outline badge-xs">#{label}</span>
+    ));
+  }
+
+  return (
+    <main className="flex h-screen flex-col overflow-hidden bg-base-200 text-sm text-base-content">
+      <header className="flex items-center gap-2 border-b border-base-content/10 p-2" data-tauri-drag-region>
+        <input
+          ref={search}
+          autoFocus
+          className="input input-bordered input-sm min-w-0 flex-1"
+          placeholder="Search text, app, or #tag"
+          aria-label="Search clips"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <select className="select select-bordered select-sm w-32 shrink-0" aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value)}>
+          <option value="all">All types</option>
+          {TYPES.map((value) => <option key={value} value={value}>{value}</option>)}
+        </select>
+        <select className="select select-bordered select-sm w-32 shrink-0" aria-label="Filter by tag" value={tag} onChange={(e) => setTag(e.target.value)}>
+          <option value="all">All tags</option>
+          {allTags.map((value) => <option key={value} value={value}>#{value}</option>)}
+        </select>
+        <button className="btn btn-sm" aria-pressed={slim} onClick={toggleDensity} title="Toggle density (⌘D)">
+          {slim ? "Slim" : "Comfortable"}
+        </button>
+      </header>
+      <datalist id="popup-tags">{allTags.map((value) => <option key={value} value={value} />)}</datalist>
+
+      {locked ? (
+        <div className="flex-1 p-6">
+          {lock.status && <LockedHistory lock={lock} subject="your clipboard history" />}
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <section className="relative flex w-1/2 min-w-0 flex-col border-r border-base-content/10">
+            <ul className="min-h-0 flex-1 overflow-y-auto p-1" aria-label="Clips">
+              {visible.map((clip, index) => (
+                <li
+                  key={clip.id}
+                  id={`clip-${clip.id}`}
+                  aria-current={clip.id === active?.id}
+                  data-density={slim ? "slim" : "comfortable"}
+                  className={`flex cursor-default items-start gap-2 rounded-md px-2 ${slim ? "h-8 items-center" : "mb-1 py-2"} ${clip.id === active?.id ? "bg-primary/15" : "hover:bg-base-300"}`}
+                  onClick={(event) => clickRow(event, clip, index)}
+                  onDoubleClick={() => use(clip, true)}
+                  onMouseMove={() => slim && clip.id !== active?.id && setActiveId(clip.id)}
+                >
+                  <input
+                    type="checkbox"
+                    className="checkbox checkbox-xs shrink-0"
+                    aria-label={`Select ${clip.preview.slice(0, 40)}`}
+                    checked={selected.has(clip.id)}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={() => toggleSelected(clip.id)}
+                  />
+                  <span className="w-6 shrink-0 font-mono text-[10px] opacity-50">{index < 9 ? `⌘${index + 1}` : ""}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className={`text-xs ${slim ? "truncate" : "line-clamp-3 whitespace-pre-wrap break-words"} ${MONO.has(clip.kind) ? "font-mono" : ""} ${clip.sensitive ? "italic opacity-60" : ""}`}>
+                      {clip.preview}
+                    </p>
+                    {!slim && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1 text-[10px] opacity-70">
+                        <span className="badge badge-ghost badge-xs">{clip.kind}</span>
+                        {chips(clip)}
+                        <span className="ml-auto">{clip.pinned ? "★ " : ""}{clip.source?.app_name} · {age(clip.created_ms)}</span>
+                      </div>
+                    )}
+                  </div>
+                  {slim && <span className="shrink-0 text-[10px] opacity-50">{clip.pinned ? "★ " : ""}{age(clip.created_ms)}</span>}
+                </li>
+              ))}
+              {!visible.length && <li className="p-6 text-center text-xs opacity-60">No clips match.</li>}
+            </ul>
+
+            {bulkOpen && chosen.length >= 2 && (
+              <div className="absolute inset-x-2 bottom-12 rounded-lg border border-base-content/20 bg-base-100 p-3 shadow-xl" role="dialog" aria-label="Bulk tag">
+                <p className="mb-2 text-xs opacity-60">● on all · ◐ on some (click to apply to all)</p>
+                <div className="mb-2 flex max-h-32 flex-wrap gap-1 overflow-y-auto">
+                  {bulkTags.map((name) => {
+                    const count = chosen.filter((c) => c.labels.includes(name)).length;
+                    const all = count === chosen.length;
+                    return (
+                      <button
+                        key={name}
+                        className={`btn btn-xs ${all ? "btn-primary" : ""}`}
+                        onClick={() => setTagOn(chosen.map((c) => c.id), name, !all)}
+                      >
+                        {all ? "●" : count ? "◐" : "+"} #{name}
+                      </button>
+                    );
+                  })}
+                </div>
+                <TagInput id="bulk-tag" onAdd={(name) => setTagOn(chosen.map((c) => c.id), name, true)} />
+              </div>
+            )}
+            {chosen.length >= 2 && (
+              <div className="flex items-center gap-2 border-t border-base-content/10 p-2 text-xs" data-testid="bulk-bar">
+                <span className="font-semibold">{chosen.length} selected</span>
+                <button className="btn btn-primary btn-xs ml-auto" onClick={() => setBulkOpen((open) => !open)}>Tag (⌘T)</button>
+                <button className="btn btn-xs" onClick={() => run(async () => {
+                  await invoke("copy_clipboard_entries", { ids: chosen.map((c) => c.id) });
+                  setMessage(`Copied ${chosen.length} clips as one`);
+                })}>Copy combined</button>
+                <button className="btn btn-ghost btn-xs" onClick={() => setSelected(new Set())}>Clear</button>
+              </div>
+            )}
+          </section>
+
+          <aside className="flex w-1/2 min-w-0 flex-col" aria-label="Inspector">
+            <div role="tablist" className="tabs tabs-bordered tabs-sm px-2 pt-1">
+              <button role="tab" aria-selected={tab === "preview"} className={`tab ${tab === "preview" ? "tab-active" : ""}`} onClick={() => setTab("preview")}>
+                Preview &amp; Transforms
+              </button>
+              <button role="tab" aria-selected={tab === "pocket"} className={`tab ${tab === "pocket" ? "tab-active" : ""}`} onClick={() => setTab("pocket")}>
+                Pocket ({pocket.length})
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              {tab === "pocket" ? (
+                <>
+                  <ul className="space-y-1" aria-label="Pocket">
+                    {pocket.map((clip) => (
+                      <li key={clip.id} className="flex items-center gap-2 rounded-md bg-base-100 px-2 py-1 text-xs">
+                        <span className="min-w-0 flex-1 truncate">{clip.preview}</span>
+                        <button className="btn btn-ghost btn-xs" aria-label={`Remove ${clip.preview.slice(0, 40)} from Pocket`} onClick={() => togglePocket(clip)}>×</button>
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    className="btn btn-primary btn-sm mt-3"
+                    disabled={!pocket.length}
+                    onClick={() => run(async () => {
+                      await invoke("copy_clipboard_entries", { ids: pocket.map((c) => c.id) });
+                      setMessage(`Copied ${pocket.length} clips as one`);
+                    })}
+                  >
+                    Copy combined
+                  </button>
+                </>
+              ) : !active ? null : active.sensitive ? (
+                <p className="text-xs opacity-60">Likely a password or token, so its text was never stored.</p>
+              ) : (
+                <>
+                  <p className="mb-1 flex justify-between text-xs opacity-60">
+                    <span>{active.kind}{transformed ? " · transformed" : ""}</span>
+                    <span>{active.source?.app_name}</span>
+                  </p>
+                  <pre data-testid="clip-text" className={`max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md bg-base-100 p-2 text-xs ${MONO.has(active.kind) || transformed ? "font-mono" : "font-sans"}`}>
+                    {transformed?.value ?? fullText ?? active.preview}
+                  </pre>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button className="btn btn-primary btn-xs" onClick={() => use(active, true, transformed?.transform)}>Paste</button>
+                    <button className="btn btn-xs" onClick={() => use(active, false, transformed?.transform)}>Copy</button>
+                    <button className="btn btn-xs" onClick={() => togglePocket(active)}>{active.pinned ? "Remove from Pocket" : "Add to Pocket"}</button>
+                    <button className="btn btn-ghost btn-xs ml-auto" onClick={() => run(async () => {
+                      await invoke("delete_clipboard_entry", { id: active.id });
+                      load();
+                    })}>Delete</button>
+                  </div>
+
+                  <h3 className="mb-1 mt-4 text-xs font-semibold uppercase opacity-60">Tags</h3>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {active.labels.map((label) => (
+                      <span key={label} className="badge badge-outline badge-sm gap-1">
+                        #{label}
+                        <button aria-label={`Remove tag ${label}`} onClick={() => setTagOn([active.id], label, false)}>×</button>
+                      </span>
+                    ))}
+                    <TagInput id="inline-tag" onAdd={(name) => setTagOn([active.id], name, true)} />
+                  </div>
+
+                  <h3 className="mb-1 mt-4 text-xs font-semibold uppercase opacity-60">Transforms</h3>
+                  <div className="grid grid-cols-2 gap-1">
+                    {TRANSFORMS.map(({ id, label }) => (
+                      <button
+                        key={id}
+                        className={`btn btn-xs justify-start ${transformed?.transform === id ? "btn-primary" : ""}`}
+                        onClick={() => run(async () => {
+                          if (transformed?.transform === id) return setTransformed(null);
+                          const value = await invoke<string>("get_clipboard_text", { id: active.id, transform: id });
+                          setTransformed({ transform: id, value });
+                        })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      <footer className="flex gap-3 border-t border-base-content/10 px-3 py-1 text-[10px] opacity-70">
+        <span>↑↓ Move</span><span>↵ Paste</span><span>⌘1–9 Paste</span><span>Space Pocket</span><span>⌘T Tag</span><span>⌘D Density</span><span>Esc Close</span>
+        <span className="ml-auto text-warning" role="status">{message}</span>
+      </footer>
+    </main>
+  );
+}
