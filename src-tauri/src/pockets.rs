@@ -1,9 +1,10 @@
 //! Opt-in clipboard history and explicit, pinned Pockets. Likely secrets are
 //! classified in memory and never persisted as text; only a metadata marker
-//! is kept. Raw clip values never appear in events or logs.
+//! is kept. Raw clip values never appear in events or logs. Storage lives in
+//! `clipstore.rs`.
 
+use crate::clipstore::{Clip, Db, Kind, NewClip, Source, Tx, DB_ERROR};
 use serde::{Deserialize, Serialize};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -12,9 +13,6 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 const MAX_COMBINED_BYTES: usize = 1024 * 1024;
-const MAX_TOTAL_TEXT_BYTES: usize = 4 * 1024 * 1024;
-const MAX_ORDINARY: usize = 100;
-const MAX_PINNED: usize = 25;
 const POLL: Duration = Duration::from_millis(500);
 const RETENTION_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const PREVIEW_CHARS: usize = 1_200;
@@ -111,44 +109,22 @@ pub struct ClipSource {
     pub declared: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct ClipEntry {
-    id: String,
+/// The pre-SQLite `pockets.json`, read once to import it.
+#[derive(Deserialize)]
+struct LegacyEntry {
     sequence: u64,
-    generation: i64,
     created_ms: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     text: Option<String>,
     #[serde(default)]
     source: Option<ClipSource>,
     #[serde(default)]
     pinned: bool,
-    #[serde(default)]
-    sensitive: bool,
-    #[serde(default)]
-    tags: Vec<String>,
 }
 
-impl ClipEntry {
-    fn text_bytes(&self) -> usize {
-        self.text.as_ref().map_or(0, String::len)
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(default)]
-struct Store {
-    next_sequence: u64,
-    entries: Vec<ClipEntry>,
-}
-
-impl Default for Store {
-    fn default() -> Self {
-        Self {
-            next_sequence: 1,
-            entries: Vec::new(),
-        }
-    }
+#[derive(Deserialize)]
+struct LegacyStore {
+    entries: Vec<LegacyEntry>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -163,21 +139,46 @@ pub struct ClipView {
 }
 
 impl ClipView {
-    fn from_entry(entry: &ClipEntry) -> Self {
-        let preview = if entry.sensitive {
+    fn from_clip(clip: Clip) -> Self {
+        let preview = if clip.sensitive {
             "Likely sensitive content · not stored".to_string()
         } else {
-            preview(entry.text.as_deref().unwrap_or_default())
+            preview(clip.body.as_deref().unwrap_or_default())
         };
+        // The webview filters on one list: the Type first, then the tags.
+        let label = if clip.sensitive {
+            "Sensitive"
+        } else {
+            type_label(&clip.kind)
+        };
+        let mut tags = vec![label.to_string()];
+        tags.extend(clip.tags);
         Self {
-            id: entry.id.clone(),
-            created_ms: entry.created_ms,
+            id: clip.id,
+            created_ms: clip.updated_ms,
             preview,
-            source: entry.source.clone(),
-            pinned: entry.pinned,
-            sensitive: entry.sensitive,
-            tags: entry.tags.clone(),
+            source: clip.source.map(|s| ClipSource {
+                app_name: s.app_name,
+                bundle_id: s.bundle_id,
+                declared: s.declared,
+            }),
+            pinned: clip.pinned,
+            sensitive: clip.sensitive,
+            tags,
         }
+    }
+}
+
+fn type_label(kind: &str) -> &'static str {
+    match kind {
+        "code" => "Code",
+        "command" => "Command",
+        "json" => "JSON",
+        "url" => "URL",
+        "image" => "Image",
+        "file" => "File",
+        "ocr" => "OCR",
+        _ => "Text",
     }
 }
 
@@ -219,88 +220,94 @@ fn store_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn store_path(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(store_dir(app)?.join("pockets.json"))
+fn db_path(dir: &Path) -> PathBuf {
+    dir.join("clips.db")
+}
+
+fn legacy_path(dir: &Path) -> PathBuf {
+    dir.join("pockets.json")
+}
+
+/// Opens the database, first importing `pockets.json` if it is still there.
+/// The old file is removed only after the import has committed.
+fn open_at(dir: &Path) -> Result<Db, String> {
+    let legacy = legacy_path(dir);
+    let old = match std::fs::read(&legacy) {
+        Ok(bytes) => Some(serde_json::from_slice::<LegacyStore>(&bytes).map_err(|e| {
+            format!("Clipboard history is unreadable ({e}); it wasn't overwritten.")
+        })?),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+        Err(err) => return Err(format!("Couldn't read clipboard history: {err}")),
+    };
+    let mut db = Db::open(&db_path(dir))?;
+    if let Some(mut old) = old {
+        old.entries.sort_by_key(|e| (e.created_ms, e.sequence));
+        db.transaction(|tx| {
+            for entry in &old.entries {
+                import_entry(tx, entry)?;
+            }
+            Ok(())
+        })?;
+        std::fs::remove_file(&legacy)
+            .map_err(|e| format!("Couldn't remove the old clipboard file: {e}"))?;
+    }
+    Ok(db)
+}
+
+/// Re-classifies on the way in: today's detector may catch a secret that an
+/// older one let through.
+fn import_entry(tx: &Tx, entry: &LegacyEntry) -> Result<(), String> {
+    let text = entry.text.as_deref().filter(|t| !likely_secret(t));
+    let (kind, tags) = text.map_or((Kind::Text, Vec::new()), classify);
+    tx.save(NewClip {
+        text,
+        kind,
+        tags: &tags,
+        source: entry.source.clone().map(ClipSource::into_store),
+        now_ms: entry.created_ms,
+        pin: entry.pinned,
+    })?;
+    Ok(())
+}
+
+/// One transaction against the store. Serialized, so readers never see the
+/// legacy import half done; an error rolls everything back. A store that
+/// can't be opened or written is recorded; a refused action is not.
+fn with_store<T>(
+    app: &AppHandle,
+    work: impl FnOnce(&Tx) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = STORE_LOCK.lock().unwrap();
+    let mut db = store_dir(app)
+        .and_then(|dir| open_at(&dir))
+        .inspect_err(|err| set_storage_error(app, Some(err.clone())))?;
+    db.transaction(work).inspect_err(|err| {
+        if err.starts_with(DB_ERROR) {
+            set_storage_error(app, Some(err.clone()));
+        }
+    })
+}
+
+/// `with_store` for writes: clears a past storage error and tells the webview.
+fn mutate<T>(app: &AppHandle, work: impl FnOnce(&Tx) -> Result<T, String>) -> Result<T, String> {
+    let value = with_store(app, work)?;
+    set_storage_error(app, None);
+    announce(app);
+    Ok(value)
 }
 
 pub fn make_private(app: &AppHandle) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if let Ok(path) = store_path(app) {
-            if path.exists() {
-                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        if let Ok(dir) = store_dir(app) {
+            for path in [db_path(&dir), legacy_path(&dir)] {
+                if path.exists() {
+                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                }
             }
         }
     }
-}
-
-fn read_store(app: &AppHandle) -> Result<Store, String> {
-    read_store_at(&store_path(app)?)
-}
-
-fn read_store_at(path: &Path) -> Result<Store, String> {
-    match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map_err(|e| format!("Clipboard history is unreadable ({e}); it wasn't overwritten.")),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
-        Err(err) => Err(format!("Couldn't read clipboard history: {err}")),
-    }
-}
-
-fn write_store_at(path: &Path, store: &Store) -> Result<(), String> {
-    let dir = path
-        .parent()
-        .ok_or("Clipboard history has no parent folder")?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-            .map_err(|e| e.to_string())?;
-    }
-    let tmp = dir.join(format!(
-        ".pockets.{}.{}.tmp",
-        std::process::id(),
-        uuid::Uuid::new_v4()
-    ));
-    let result = (|| {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
-        serde_json::to_writer(&mut file, store).map_err(|e| e.to_string())?;
-        file.write_all(b"\n").map_err(|e| e.to_string())?;
-        file.sync_all().map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, path).map_err(|e| e.to_string())?;
-        // Point of no return: the mutation has landed. Permission tightening
-        // and the parent sync are best effort from here — reporting them as
-        // failures would tell the caller a persisted change did not happen.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            if let Err(err) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            {
-                crate::applog!("clipboard: couldn't tighten store permissions after write: {err}");
-            }
-        }
-        if let Err(err) = std::fs::File::open(dir).and_then(|parent| parent.sync_all()) {
-            crate::applog!("clipboard: couldn't sync store folder after write: {err}");
-        }
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
-}
-
-fn write_store(app: &AppHandle, store: &Store) -> Result<(), String> {
-    write_store_at(&store_path(app)?, store)
 }
 
 fn set_storage_error(app: &AppHandle, error: Option<String>) {
@@ -317,91 +324,14 @@ fn announce(app: &AppHandle) {
     let _ = app.emit("clipboard-changed", ());
 }
 
-fn persist_mutation(app: &AppHandle, store: &Store) -> Result<(), String> {
-    match write_store(app, store) {
-        Ok(()) => {
-            set_storage_error(app, None);
-            announce(app);
-            Ok(())
-        }
-        Err(err) => {
-            set_storage_error(app, Some(err.clone()));
-            Err(err)
-        }
-    }
-}
-
-/// Applies retention/caps. Returns whether any entry was removed, so
-/// retention-only callers can skip a rewrite (and its announce) entirely.
-fn enforce_limits(store: &mut Store, retention_days: u32, now: u64) -> Result<bool, String> {
-    let before = store.entries.len();
-    let cutoff = now.saturating_sub(retention_days as u64 * 24 * 60 * 60 * 1000);
-    store
-        .entries
-        .retain(|entry| entry.pinned || entry.created_ms >= cutoff);
-
-    let pinned = store.entries.iter().filter(|entry| entry.pinned).count();
-    if pinned > MAX_PINNED {
-        return Err(format!(
-            "Pocket is full ({MAX_PINNED} pinned clips maximum)."
-        ));
-    }
-    let pinned_bytes: usize = store
-        .entries
-        .iter()
-        .filter(|entry| entry.pinned)
-        .map(ClipEntry::text_bytes)
-        .sum();
-    if pinned_bytes > MAX_TOTAL_TEXT_BYTES {
-        return Err(
-            "Pinned clips exceed the total storage limit. Unpin or delete one first.".into(),
-        );
-    }
-
-    // Oldest ordinary entries are evicted first. Pinned entries never get
-    // silently sacrificed to make room.
-    store
-        .entries
-        .sort_by_key(|entry| (entry.created_ms, entry.sequence));
-    let mut ordinary_count = store.entries.iter().filter(|entry| !entry.pinned).count();
-    let mut total_bytes: usize = store.entries.iter().map(ClipEntry::text_bytes).sum();
-    let mut index = 0;
-    while index < store.entries.len()
-        && (ordinary_count > MAX_ORDINARY || total_bytes > MAX_TOTAL_TEXT_BYTES)
-    {
-        if !store.entries[index].pinned {
-            total_bytes = total_bytes.saturating_sub(store.entries[index].text_bytes());
-            store.entries.remove(index);
-            ordinary_count -= 1;
-        } else {
-            index += 1;
-        }
-    }
-    Ok(store.entries.len() != before)
-}
-
-/// Retention under the store lock: read, enforce, and persist all observe
-/// the same snapshot, so a concurrent ingest/Clear can never be overwritten
-/// by a stale retention write. No-op when nothing was evicted.
+/// Retention in one transaction, so a concurrent ingest or Clear can't be
+/// overwritten. Announces only when something was evicted.
 fn retain_store(app: &AppHandle) {
-    let _guard = STORE_LOCK.lock().unwrap();
-    let mut store = match read_store(app) {
-        Ok(store) => store,
-        Err(err) => {
-            set_storage_error(app, Some(err));
-            return;
-        }
-    };
-    match enforce_limits(
-        &mut store,
-        crate::config::load(app).clipboard_retention_days,
-        now_ms(),
-    ) {
-        Ok(true) => {
-            let _ = persist_mutation(app, &store);
-        }
+    let days = crate::config::load(app).clipboard_retention_days;
+    match with_store(app, |tx| tx.enforce_limits(days, now_ms())) {
+        Ok(true) => announce(app),
         Ok(false) => {}
-        Err(err) => set_storage_error(app, Some(err)),
+        Err(err) => crate::applog!("clipboard: retention skipped: {err}"),
     }
 }
 
@@ -410,7 +340,11 @@ fn likely_secret(text: &str) -> bool {
     let rules = RULES.get_or_init(|| {
         [
             r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----",
-            r"(?i)\b(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b\s*[:=]\s*\S+",
+            r#"(?i)(?:\b|_)(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b["']?\s*[:=]\s*\S+"#,
+            // Environment style: AWS_SECRET_ACCESS_KEY=, DB_PASSWORD=, GITHUB_TOKEN=.
+            r#"(?:^|[^A-Za-z0-9])(?:[A-Z0-9]+_)*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_KEY|PRIVATE_KEY)(?:_[A-Z0-9]+)*["']?\s*[:=]\s*\S+"#,
+            // Credentials inside a URL: scheme://user:password@host.
+            r"\b[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@",
             r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b",
             r"\bgithub_pat_[A-Za-z0-9_]{20,}\b",
             r"\bsk-[A-Za-z0-9_-]{20,}\b",
@@ -426,44 +360,36 @@ fn likely_secret(text: &str) -> bool {
     rules.iter().any(|rule| rule.is_match(text))
 }
 
-fn push_tag(tags: &mut Vec<String>, tag: &str) {
-    if !tags.iter().any(|existing| existing == tag) {
-        tags.push(tag.to_string());
-    }
-}
-
-fn deterministic_tags(text: &str) -> Vec<String> {
+/// The clip's Type, plus the descriptor tags that can be told from the text.
+fn classify(text: &str) -> (Kind, Vec<&'static str>) {
     let trimmed = text.trim();
     let lower = trimmed.to_ascii_lowercase();
     let mut tags = Vec::new();
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        push_tag(&mut tags, "URL");
-    }
     static EMAIL: OnceLock<regex::Regex> = OnceLock::new();
     if EMAIL
         .get_or_init(|| regex::Regex::new(r"^[^\s@]+@[^\s@]+\.[^\s@]+$").unwrap())
         .is_match(trimmed)
     {
-        push_tag(&mut tags, "Email");
-    }
-    if (trimmed.starts_with('{') || trimmed.starts_with('['))
-        && serde_json::from_str::<serde_json::Value>(trimmed).is_ok()
-    {
-        push_tag(&mut tags, "JSON");
+        tags.push("email");
     }
     if crate::error_context::clipboard_error_text(text).is_some() {
-        push_tag(&mut tags, "Error");
+        tags.push("error");
     }
-    if [
+    let kind = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        Kind::Url
+    } else if (trimmed.starts_with('{') || trimmed.starts_with('['))
+        && serde_json::from_str::<serde_json::Value>(trimmed).is_ok()
+    {
+        Kind::Json
+    } else if [
         "git ", "cargo ", "npm ", "npx ", "bun ", "pnpm ", "yarn ", "cd ", "ls ", "mkdir ",
         "docker ", "kubectl ", "python ", "pytest ", "make ", "ssh ", "curl ",
     ]
     .iter()
     .any(|prefix| lower.starts_with(prefix))
     {
-        push_tag(&mut tags, "Command");
-    }
-    if [
+        Kind::Command
+    } else if [
         "fn ",
         "const ",
         "let ",
@@ -483,13 +409,11 @@ fn deterministic_tags(text: &str) -> Vec<String> {
     .iter()
     .any(|marker| lower.contains(marker))
     {
-        push_tag(&mut tags, "Code");
-    }
-    if tags.is_empty() {
-        tags.push("Text".to_string());
-    }
-    tags.truncate(3);
-    tags
+        Kind::Code
+    } else {
+        Kind::Text
+    };
+    (kind, tags)
 }
 
 fn own_bundle(bundle: &str) -> bool {
@@ -549,14 +473,18 @@ fn aborted_outcome(sensitive: bool) -> CaptureOutcome {
 
 /// What may be kept for a clip. Likely secrets return `None` — the value is
 /// dropped before the store, DTO, event, or log layer can observe it.
-fn stored_text_for(text: &str) -> Option<String> {
-    (!likely_secret(text)).then(|| text.to_string())
+fn stored_text_for(text: &str) -> Option<&str> {
+    (!likely_secret(text)).then_some(text)
 }
 
-static PROCESS_START_MS: OnceLock<u64> = OnceLock::new();
-
-fn process_start_ms() -> u64 {
-    *PROCESS_START_MS.get_or_init(now_ms)
+impl ClipSource {
+    fn into_store(self) -> Source {
+        Source {
+            app_name: self.app_name,
+            bundle_id: self.bundle_id,
+            declared: self.declared,
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -587,87 +515,55 @@ fn ingest_snapshot(
             MAX_TEXT_BYTES / 1024
         ));
     }
-    let sensitive = likely_secret(&text);
+    // Critical invariant: a likely secret is dropped here, before the store,
+    // DTO, event, AI, or logging layer can observe it.
+    let stored_text = stored_text_for(&text);
+    let sensitive = stored_text.is_none();
     if sensitive && pin {
         // The hotkey/button must never silently create a permanent secret.
         return Err("Likely password or token · not added to Pocket.".to_string());
     }
-    let source = capture_source(&snapshot, before, after);
-    let generation = snapshot.start_change_count;
-    let stored_text = stored_text_for(&text);
-    let tags = if sensitive {
-        vec!["Sensitive".to_string()]
-    } else {
-        deterministic_tags(&text)
-    };
+    let source = capture_source(&snapshot, before, after).map(ClipSource::into_store);
+    let (kind, tags) = stored_text.map_or((Kind::Text, Vec::new()), classify);
     let state = app.state::<PocketState>();
-    if state.current_epoch() != epoch || (automatic && !state.enabled.load(Ordering::SeqCst)) {
+    let stale =
+        || state.current_epoch() != epoch || (automatic && !state.enabled.load(Ordering::SeqCst));
+    if stale() {
         return Ok(aborted_outcome(sensitive));
     }
-
-    let _guard = STORE_LOCK.lock().unwrap();
-    // Re-check under the store lock: Clear all or Disable may have won the
-    // race while the native snapshot/frontmost lookup was in flight.
-    if state.current_epoch() != epoch || (automatic && !state.enabled.load(Ordering::SeqCst)) {
-        return Ok(aborted_outcome(sensitive));
-    }
-    let mut store = read_store(app)?;
-    // Generation dedupe is scoped to this process lifetime: changeCount
-    // resets across reboot, so an older persisted entry with the same
-    // generation+text must not swallow a fresh copy (or inherit its pin).
-    if let Some(index) = store.entries.iter().position(|entry| {
-        entry.generation == generation
-            && entry.created_ms >= process_start_ms()
-            && entry.text.as_deref() == Some(text.as_str())
-    }) {
-        let id = store.entries[index].id.clone();
-        if pin && !store.entries[index].sensitive {
-            store.entries[index].pinned = true;
-            enforce_limits(
-                &mut store,
-                crate::config::load(app).clipboard_retention_days,
-                now_ms(),
-            )?;
-            persist_mutation(app, &store)?;
+    let days = crate::config::load(app).clipboard_retention_days;
+    let saved = mutate(app, |tx| {
+        // Re-check under the store lock: Clear all or Disable may have won the
+        // race while the native snapshot/frontmost lookup was in flight.
+        if stale() {
+            return Ok(None);
         }
-        return Ok(CaptureOutcome {
-            id: Some(id),
-            duplicate: true,
+        let now = now_ms();
+        let saved = tx.save(NewClip {
+            text: stored_text,
+            kind,
+            tags: &tags,
+            source,
+            now_ms: now,
+            pin,
+        })?;
+        tx.enforce_limits(days, now)?;
+        Ok(Some(saved))
+    })?;
+    Ok(match saved {
+        None => aborted_outcome(sensitive),
+        Some(saved) => CaptureOutcome {
+            id: Some(saved.id),
+            // Pinning a clip that history already held is a new Pocket entry,
+            // not a repeat of one.
+            duplicate: if pin {
+                saved.already_pinned
+            } else {
+                saved.duplicate
+            },
             sensitive,
             aborted: false,
-        });
-    }
-
-    let sequence = store.next_sequence;
-    store.next_sequence = store
-        .next_sequence
-        .checked_add(1)
-        .ok_or("Clipboard sequence exhausted")?;
-    let id = uuid::Uuid::new_v4().to_string();
-    store.entries.push(ClipEntry {
-        id: id.clone(),
-        sequence,
-        generation,
-        created_ms: now_ms(),
-        // Critical invariant: stored_text is None for likely secrets, dropped
-        // before the store, DTO, event, AI, or logging layer can observe it.
-        text: stored_text,
-        source,
-        pinned: pin,
-        sensitive,
-        tags,
-    });
-    enforce_limits(
-        &mut store,
-        crate::config::load(app).clipboard_retention_days,
-        now_ms(),
-    )?;
-    persist_mutation(app, &store)?;
-    Ok(CaptureOutcome {
-        id: Some(id),
-        duplicate: false,
-        sensitive,
-        aborted: false,
+        },
     })
 }
 
@@ -837,13 +733,7 @@ fn current_status(app: &AppHandle) -> CaptureStatus {
 pub fn get_clipboard_settings(app: AppHandle) -> Result<ClipboardSettings, String> {
     let cfg = crate::config::load(&app);
     let state = app.state::<PocketState>();
-    let store = match read_store(&app) {
-        Ok(store) => store,
-        Err(err) => {
-            set_storage_error(&app, Some(err));
-            Store::default()
-        }
-    };
+    let stats = with_store(&app, |tx| tx.stats()).ok();
     let shortcut = state.shortcut.lock().unwrap().clone();
     let shortcut_error = state.shortcut_error.lock().unwrap().clone();
     // Counts are disclosure too: while History is locked they read as zero.
@@ -855,17 +745,9 @@ pub fn get_clipboard_settings(app: AppHandle) -> Result<ClipboardSettings, Strin
         shortcut_error,
         access: crate::pasteboard::access_behavior(),
         status: current_status(&app),
-        entries: if locked { 0 } else { store.entries.len() },
-        pinned: if locked {
-            0
-        } else {
-            store.entries.iter().filter(|entry| entry.pinned).count()
-        },
-        text_bytes: if locked {
-            0
-        } else {
-            store.entries.iter().map(ClipEntry::text_bytes).sum()
-        },
+        entries: stats.as_ref().filter(|_| !locked).map_or(0, |s| s.entries),
+        pinned: stats.as_ref().filter(|_| !locked).map_or(0, |s| s.pinned),
+        text_bytes: stats.filter(|_| !locked).map_or(0, |s| s.text_bytes),
     })
 }
 
@@ -882,10 +764,8 @@ pub fn set_clipboard_retention_days(app: AppHandle, days: u32) -> Result<(), Str
         return Err("Choose 1, 7, 30, or 90 days.".to_string());
     }
     crate::config::update(&app, |cfg| cfg.clipboard_retention_days = days)?;
-    let _guard = STORE_LOCK.lock().unwrap();
-    let mut store = read_store(&app)?;
-    if enforce_limits(&mut store, days, now_ms())? {
-        persist_mutation(&app, &store)?;
+    if with_store(&app, |tx| tx.enforce_limits(days, now_ms()))? {
+        announce(&app);
     }
     Ok(())
 }
@@ -911,40 +791,9 @@ pub fn list_clipboard_entries(
     query: Option<String>,
 ) -> Result<Vec<ClipView>, String> {
     crate::privacy::require_history_unlocked(&app)?;
-    let query = query.unwrap_or_default().trim().to_lowercase();
-    let store = read_store(&app)?;
-    let mut entries: Vec<&ClipEntry> = store
-        .entries
-        .iter()
-        .filter(|entry| {
-            if query.is_empty() {
-                return true;
-            }
-            let metadata = format!(
-                "{} {} {}",
-                entry
-                    .source
-                    .as_ref()
-                    .map(|s| s.app_name.as_str())
-                    .unwrap_or(""),
-                entry
-                    .source
-                    .as_ref()
-                    .map(|s| s.bundle_id.as_str())
-                    .unwrap_or(""),
-                entry.tags.join(" ")
-            )
-            .to_lowercase();
-            metadata.contains(&query)
-                || (!entry.sensitive
-                    && entry
-                        .text
-                        .as_deref()
-                        .is_some_and(|text| text.to_lowercase().contains(&query)))
-        })
-        .collect();
-    entries.sort_by_key(|entry| std::cmp::Reverse((entry.created_ms, entry.sequence)));
-    Ok(entries.into_iter().map(ClipView::from_entry).collect())
+    let query = query.unwrap_or_default();
+    let clips = with_store(&app, |tx| tx.search(&query))?;
+    Ok(clips.into_iter().map(ClipView::from_clip).collect())
 }
 
 #[derive(Serialize)]
@@ -1025,17 +874,12 @@ pub fn pocket_hotkey(app: &AppHandle, explicit: bool) {
 #[tauri::command(async)]
 pub fn copy_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
-    let store = read_store(&app)?;
-    let entry = store
-        .entries
-        .iter()
-        .find(|entry| entry.id == id)
-        .ok_or("That clip no longer exists.")?;
-    if entry.sensitive {
+    let clip = with_store(&app, |tx| tx.get(&id))?.ok_or("That clip no longer exists.")?;
+    if clip.sensitive {
         return Err("Sensitive content was not stored and cannot be copied.".to_string());
     }
-    let text = entry
-        .text
+    let text = clip
+        .body
         .as_deref()
         .ok_or("That clip has no stored text.")?;
     // Mouthpiece authored this copy: claim Mouthpiece as the declared source,
@@ -1047,36 +891,18 @@ pub fn copy_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn set_clipboard_entry_pinned(app: AppHandle, id: String, pinned: bool) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
-    let _guard = STORE_LOCK.lock().unwrap();
-    let mut store = read_store(&app)?;
-    let entry = store
-        .entries
-        .iter_mut()
-        .find(|entry| entry.id == id)
-        .ok_or("That clip no longer exists.")?;
-    if entry.sensitive && pinned {
-        return Err("Sensitive content can't be pinned.".to_string());
-    }
-    entry.pinned = pinned;
-    enforce_limits(
-        &mut store,
-        crate::config::load(&app).clipboard_retention_days,
-        now_ms(),
-    )?;
-    persist_mutation(&app, &store)
+    let days = crate::config::load(&app).clipboard_retention_days;
+    mutate(&app, |tx| {
+        tx.set_pinned(&id, pinned)?;
+        tx.enforce_limits(days, now_ms())?;
+        Ok(())
+    })
 }
 
 #[tauri::command(async)]
 pub fn delete_clipboard_entry(app: AppHandle, id: String) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
-    let _guard = STORE_LOCK.lock().unwrap();
-    let mut store = read_store(&app)?;
-    let before = store.entries.len();
-    store.entries.retain(|entry| entry.id != id);
-    if store.entries.len() == before {
-        return Err("That clip no longer exists.".to_string());
-    }
-    persist_mutation(&app, &store)
+    mutate(&app, |tx| tx.delete(&id))
 }
 
 #[tauri::command(async)]
@@ -1084,8 +910,27 @@ pub fn clear_clipboard_entries(app: AppHandle) -> Result<(), String> {
     crate::privacy::require_history_unlocked(&app)?;
     let state = app.state::<PocketState>();
     state.epoch.fetch_add(1, Ordering::SeqCst);
-    let _guard = STORE_LOCK.lock().unwrap();
-    persist_mutation(&app, &Store::default())
+    if mutate(&app, |tx| tx.clear()).is_ok() {
+        return Ok(());
+    }
+    // Clear all is also how a damaged store is recovered: remove the files.
+    {
+        let _guard = STORE_LOCK.lock().unwrap();
+        let dir = store_dir(&app)?;
+        for path in [
+            legacy_path(&dir),
+            db_path(&dir),
+            dir.join("clips.db-journal"),
+        ] {
+            match std::fs::remove_file(path) {
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("Couldn't clear clipboard history: {err}"))
+                }
+                _ => {}
+            }
+        }
+    }
+    mutate(&app, |tx| tx.clear())
 }
 
 #[tauri::command(async)]
@@ -1094,23 +939,22 @@ pub fn copy_clipboard_entries(app: AppHandle, ids: Vec<String>) -> Result<(), St
     if ids.is_empty() {
         return Err("Select at least one clip.".to_string());
     }
-    let store = read_store(&app)?;
-    let mut selected = Vec::new();
-    for id in &ids {
-        let entry = store
-            .entries
-            .iter()
-            .find(|entry| &entry.id == id)
-            .ok_or("A selected clip no longer exists. Refresh and try again.")?;
-        if entry.sensitive {
-            return Err("A sensitive marker has no stored text and can't be combined.".to_string());
-        }
-        selected.push(entry);
+    let mut selected = with_store(&app, |tx| {
+        ids.iter()
+            .map(|id| {
+                tx.get(id)?.ok_or_else(|| {
+                    "A selected clip no longer exists. Refresh and try again.".to_string()
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()
+    })?;
+    if selected.iter().any(|clip| clip.sensitive) {
+        return Err("A sensitive marker has no stored text and can't be combined.".to_string());
     }
-    selected.sort_by_key(|entry| (entry.created_ms, entry.sequence));
+    selected.sort_by_key(|clip| clip.updated_ms);
     let combined = selected
         .iter()
-        .map(|entry| entry.text.as_deref().unwrap_or_default())
+        .map(|clip| clip.body.as_deref().unwrap_or_default())
         .collect::<Vec<_>>()
         .join("\n\n");
     if combined.is_empty() || combined.len() > MAX_COMBINED_BYTES {
@@ -1159,20 +1003,6 @@ pub fn set_pocket_shortcut(
 mod tests {
     use super::*;
 
-    fn entry(id: &str, sequence: u64, created_ms: u64, text: &str, pinned: bool) -> ClipEntry {
-        ClipEntry {
-            id: id.to_string(),
-            sequence,
-            generation: sequence as i64,
-            created_ms,
-            text: Some(text.to_string()),
-            source: None,
-            pinned,
-            sensitive: false,
-            tags: vec!["Text".to_string()],
-        }
-    }
-
     #[test]
     fn secret_canaries_are_detected_but_ordinary_code_is_not() {
         for secret in [
@@ -1195,13 +1025,33 @@ mod tests {
     }
 
     #[test]
+    fn env_json_and_url_credentials_are_detected() {
+        for secret in [
+            "AWS_SECRET_ACCESS_KEY=AKIAIOSFODNN7EXAMPLE9928",
+            "DB_PASSWORD=canary-value",
+            "export GITHUB_TOKEN=canary-value",
+            "STRIPE_API_KEY=\"canary-value\"",
+            "db_password = canary-value",
+            "{\"password\": \"canary-value\"}",
+            "postgres://admin:canary-value@db.example.com/app",
+        ] {
+            assert!(likely_secret(secret), "should detect {secret}");
+        }
+        for ordinary in [
+            "MAX_TOKENS=4096",
+            "let token = lexer.next();",
+            "ssh://git@github.com/org/repo.git",
+            "http://localhost:3000/@scope/pkg",
+        ] {
+            assert!(!likely_secret(ordinary), "false positive: {ordinary}");
+        }
+    }
+
+    #[test]
     fn likely_secrets_have_no_stored_text_and_ordinary_text_is_exact() {
         assert_eq!(stored_text_for("api_key = \"canary-value\""), None);
         assert_eq!(stored_text_for("-----BEGIN PRIVATE KEY-----\ncanary"), None);
-        assert_eq!(
-            stored_text_for("ordinary clip  ").as_deref(),
-            Some("ordinary clip  ")
-        );
+        assert_eq!(stored_text_for("ordinary clip  "), Some("ordinary clip  "));
     }
 
     #[test]
@@ -1213,90 +1063,55 @@ mod tests {
     }
 
     #[test]
-    fn retention_and_overflow_preserve_finite_pins_and_evict_oldest_ordinary() {
-        let mut store = Store::default();
-        store.entries.push(entry("pin", 1, 1, "keep", true));
-        for sequence in 2..=105 {
-            store.entries.push(entry(
-                &format!("e{sequence}"),
-                sequence,
-                sequence,
-                "x",
-                false,
-            ));
-        }
-        enforce_limits(&mut store, 7, 200).unwrap();
-        assert!(store.entries.iter().any(|entry| entry.id == "pin"));
-        assert_eq!(
-            store.entries.iter().filter(|entry| !entry.pinned).count(),
-            MAX_ORDINARY
-        );
-        assert!(!store.entries.iter().any(|entry| entry.id == "e2"));
-        assert!(store.entries.iter().any(|entry| entry.id == "e105"));
+    fn types_and_tags_are_told_apart() {
+        assert_eq!(classify("https://example.com"), (Kind::Url, vec![]));
+        assert_eq!(classify("{\"ok\":true}"), (Kind::Json, vec![]));
+        assert_eq!(classify("git status").0, Kind::Command);
+        assert_eq!(classify("ordinary prose"), (Kind::Text, vec![]));
+        assert_eq!(classify("sam@example.com"), (Kind::Text, vec!["email"]));
     }
 
     #[test]
-    fn too_many_pins_fail_instead_of_deleting_an_old_pin() {
-        let mut store = Store::default();
-        for sequence in 0..=MAX_PINNED as u64 {
-            store.entries.push(entry(
-                &format!("p{sequence}"),
-                sequence,
-                sequence,
-                "x",
-                true,
-            ));
-        }
-        assert!(enforce_limits(&mut store, 7, 100).is_err());
-        assert_eq!(store.entries.len(), MAX_PINNED + 1);
-    }
-
-    #[test]
-    fn total_byte_limit_rejects_oversize_pins_and_evicts_ordinary() {
-        let large = "x".repeat(MAX_TOTAL_TEXT_BYTES);
-        let mut store = Store::default();
-        store.entries.push(entry("pin", 1, 1, &large, true));
-        store.entries.push(entry("ordinary", 2, 2, "x", false));
-        enforce_limits(&mut store, 7, 100).unwrap();
-        assert_eq!(store.entries.len(), 1);
-        store.entries.push(entry("another-pin", 3, 3, "x", true));
-        assert!(enforce_limits(&mut store, 7, 100).is_err());
-    }
-
-    #[test]
-    fn persistence_is_private_atomic_and_corruption_is_not_empty_success() {
-        let dir =
-            std::env::temp_dir().join(format!("mouthpiece-pocket-test-{}", uuid::Uuid::new_v4()));
+    fn legacy_history_is_imported_once_and_rescanned_for_secrets() {
+        let dir = std::env::temp_dir().join(format!("mouthpiece-import-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("pockets.json");
-        let mut store = Store::default();
-        store.entries.push(entry("one", 1, 1, "héllo\0🦀", false));
-        write_store_at(&path, &store).unwrap();
-        let restored = read_store_at(&path).unwrap();
-        assert_eq!(restored.entries[0].text.as_deref(), Some("héllo\0🦀"));
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-                0o600
-            );
-            assert_eq!(
-                std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-                0o700
-            );
-        }
-        std::fs::write(&path, "{not-json").unwrap();
-        assert!(read_store_at(&path).is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), b"{not-json");
+        let entry = |n: u64, text: &str, pinned: bool| {
+            serde_json::json!({
+                "id": format!("e{n}"), "sequence": n, "generation": n, "created_ms": n,
+                "text": text, "pinned": pinned, "sensitive": false, "tags": ["Text"],
+                "source": { "app_name": "Terminal", "bundle_id": "com.apple.Terminal", "declared": false },
+            })
+        };
+        let legacy = serde_json::json!({ "next_sequence": 4, "entries": [
+            entry(1, "git status", true),
+            entry(2, "DB_PASSWORD=canary-value", true),
+            entry(3, "plain note", false),
+        ]});
+        std::fs::write(legacy_path(&dir), legacy.to_string()).unwrap();
+
+        let clips = open_at(&dir)
+            .unwrap()
+            .transaction(|tx| tx.search(""))
+            .unwrap();
+        assert!(!legacy_path(&dir).exists());
+        assert_eq!(clips.len(), 3);
+        assert_eq!(clips[0].body.as_deref(), Some("plain note"));
+        assert!(clips[1].sensitive && clips[1].body.is_none() && !clips[1].pinned);
+        assert!(clips[2].pinned && clips[2].kind == "command");
+        assert_eq!(clips[2].source.as_ref().unwrap().app_name, "Terminal");
+        let bytes = std::fs::read(db_path(&dir)).unwrap();
+        assert!(!bytes.windows(12).any(|w| w == b"canary-value"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn tags_cover_developer_clipboard_shapes() {
-        assert_eq!(deterministic_tags("https://example.com"), vec!["URL"]);
-        assert!(deterministic_tags("{\"ok\":true}").contains(&"JSON".to_string()));
-        assert!(deterministic_tags("git status").contains(&"Command".to_string()));
-        assert_eq!(deterministic_tags("ordinary prose"), vec!["Text"]);
+    fn a_corrupt_legacy_file_is_reported_and_left_alone() {
+        let dir = std::env::temp_dir().join(format!("mouthpiece-import-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(legacy_path(&dir), "{not-json").unwrap();
+        assert!(open_at(&dir).is_err());
+        assert_eq!(std::fs::read(legacy_path(&dir)).unwrap(), b"{not-json");
+        assert!(!db_path(&dir).exists());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

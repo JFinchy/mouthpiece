@@ -128,10 +128,19 @@ covers stages 1-4 below. Saved-screenshot clipboard handoff is stage 5, and
 
 ## Store, retention, and combine semantics
 
-- Separate `pockets.json` store; transcript History retention/Insights/
-  webhooks do not apply. Directory is 0700; final and unique same-directory
-  temporary files are 0600, including pre-existing files. Writes serialize,
-  sync the file, rename, and sync the parent directory.
+- SQLite store `clipboard/clips.db` (`clipstore.rs`, schema v1): clips with
+  one Type each, many-to-many tags, Pockets, an empty ciphertext-only Vault
+  table, and a trigram FTS5 index. Directory is 0700, file 0600,
+  `secure_delete` on. Transcript History retention/Insights/webhooks do not
+  apply.
+- An existing `pockets.json` is imported once, re-scanned by the current
+  secret detector, and removed after the import commits. An older Mouthpiece
+  therefore sees an empty history after a downgrade.
+- Identical text is one clip (SHA-256): copying it again moves it to the top
+  and keeps its id, tags and Pocket membership. This replaces the earlier
+  rule that equal text stays separate. Secret markers are never hashed.
+- Search needs every word to match; `#word` matches a tag prefix. Types are
+  filtered by the list, not by the search box.
 - Corruption/read/write failures are visible and never converted into an
   empty store that the next write overwrites. Clear/disable/snapshot
   operations use a store epoch so an in-flight snapshot cannot append after
