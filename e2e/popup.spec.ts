@@ -146,6 +146,45 @@ test.describe("clipboard popup", () => {
     await expect(page.getByRole("status")).toHaveText("Copied 1 clips as Markdown");
   });
 
+  test("tagging by keyboard goes into the box and back to the list", async ({ page }) => {
+    await open(page, "popup", {
+      clips: ["one", "two"].map((id) => ({ id, created_ms: 1, preview: id, source: null, pinned: false, sensitive: false, tags: ["Text"], text: id })),
+    });
+    const search = page.getByRole("textbox", { name: "Search clips" });
+    const box = page.getByRole("combobox", { name: "Add tag" });
+    await expect(rows(page)).toHaveCount(2);
+    await page.keyboard.press("Meta+t");
+    await expect(box).toBeFocused();
+    await page.keyboard.type("work");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Enter");
+    await expect(search).toBeFocused();
+    for (const name of ["Select one", "Select two"]) await page.getByRole("checkbox", { name }).check();
+    await search.focus();
+    await page.keyboard.press("Meta+t");
+    await expect(page.getByRole("dialog", { name: "Bulk tag" }).getByRole("combobox", { name: "Add tag" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(search).toBeFocused();
+    expect(await calls(page, "hide_popup")).toEqual([]);
+  });
+
+  test("⌘A selects what the filter shows, for copying or tagging", async ({ page }) => {
+    await open(page, "popup", {
+      clips: ["alpha one", "alpha two", "beta"].map((id) => ({ id, created_ms: 1, preview: id, source: null, pinned: false, sensitive: false, tags: ["Text"], text: id })),
+    });
+    await expect(rows(page)).toHaveCount(3);
+    await page.getByRole("textbox", { name: "Search clips" }).fill("alpha");
+    await expect(rows(page)).toHaveCount(2);
+    await page.keyboard.press("Meta+a");
+    await expect(page.getByTestId("bulk-bar")).toContainText("2 selected");
+    await page.keyboard.press("Meta+c");
+    expect((await calls(page, "copy_clipboard_entries"))[0]).toEqual({ ids: ["alpha one", "alpha two"] });
+    await page.keyboard.press("Meta+a");
+    await expect(page.getByTestId("bulk-bar")).toHaveCount(0);
+    await page.keyboard.press("Meta+c");
+    expect((await calls(page, "use_clipboard_entry"))[0]).toMatchObject({ paste: false });
+  });
+
   test("a locked history shows nothing until unlocked", async ({ page }) => {
     await open(page, "popup", { historyLock: true });
     await expect(page.getByTestId("history-locked")).toBeVisible();

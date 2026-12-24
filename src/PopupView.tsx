@@ -46,7 +46,7 @@ function age(ms: number): string {
   return `${Math.floor(minutes / 1440)}d`;
 }
 
-function TagInput({ onAdd, id }: { onAdd: (tag: string) => void; id: string }) {
+function TagInput({ onAdd, onDone, id }: { onAdd: (tag: string) => void; onDone: () => void; id: string }) {
   const [value, setValue] = useState("");
   return (
     <input
@@ -59,10 +59,11 @@ function TagInput({ onAdd, id }: { onAdd: (tag: string) => void; id: string }) {
       value={value}
       onChange={(event) => setValue(event.target.value)}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && value.trim()) {
-          onAdd(value);
-          setValue("");
-        }
+        if (event.key !== "Enter") return;
+        // Enter on an empty box goes back to the list.
+        if (!value.trim()) return onDone();
+        onAdd(value);
+        setValue("");
       }}
     />
   );
@@ -327,13 +328,31 @@ export default function PopupView() {
     else run(() => invoke("hide_popup"));
   }
 
+  function backToList() {
+    setBulkOpen(false);
+    search.current?.focus();
+  }
+
+  function focusTagInput(id: string) {
+    setTimeout(() => document.getElementById(id)?.focus(), 0);
+  }
+
+  function copyCombined(ids: string[]) {
+    run(async () => {
+      await invoke("copy_clipboard_entries", { ids });
+      setMessage(`Copied ${ids.length} clips as one`);
+    });
+  }
+
   // Re-bound each render so it always sees the current list.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement;
       if (event.key === "Escape") {
         event.preventDefault();
-        escape();
+        // Leaving a tag box mustn't close the popup.
+        if (target.hasAttribute("data-tag-input")) backToList();
+        else escape();
         return;
       }
       const typing = target.hasAttribute("data-tag-input") || target.hasAttribute("data-field");
@@ -343,6 +362,19 @@ export default function PopupView() {
         event.preventDefault();
         const clip = visible[Number(event.key) - 1] ?? null;
         use(clip, true, clip?.id === active?.id ? shown?.transform : null);
+      } else if (command && event.key.toLowerCase() === "a") {
+        event.preventDefault();
+        // Everything the filters show that can be combined; again to clear.
+        const all = visible.filter((clip) => !clip.vault && !clip.sensitive);
+        setSelected(new Set(chosen.length === all.length ? [] : all.map((clip) => clip.id)));
+      } else if (command && event.key.toLowerCase() === "c") {
+        // Text highlighted in the search box or preview copies as usual.
+        const field = search.current;
+        const highlighted = window.getSelection()?.toString() || field?.selectionStart !== field?.selectionEnd;
+        if (highlighted) return;
+        event.preventDefault();
+        if (chosen.length >= 2) copyCombined(chosen.map((c) => c.id));
+        else use(chosen[0] ?? active, false, chosen.length ? null : (shown?.transform ?? null));
       } else if (command && event.key.toLowerCase() === "d") {
         event.preventDefault();
         toggleDensity();
@@ -356,10 +388,14 @@ export default function PopupView() {
         }
       } else if (command && event.key.toLowerCase() === "t") {
         event.preventDefault();
-        if (chosen.length >= 2) setBulkOpen((open) => !open);
-        else {
+        if (chosen.length >= 2) {
+          setBulkOpen(true);
+          focusTagInput("bulk-tag");
+        } else if (active?.vault || active?.sensitive) {
+          setMessage("Vault and sensitive clips can't be tagged");
+        } else {
           setTab("preview");
-          setTimeout(() => document.getElementById("inline-tag")?.focus(), 0);
+          focusTagInput("inline-tag");
         }
       } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -504,17 +540,14 @@ export default function PopupView() {
                     );
                   })}
                 </div>
-                <TagInput id="bulk-tag" onAdd={(name) => setTagOn(chosen.map((c) => c.id), name, true)} />
+                <TagInput id="bulk-tag" onDone={backToList} onAdd={(name) => setTagOn(chosen.map((c) => c.id), name, true)} />
               </div>
             )}
             {chosen.length >= 2 && (
               <div className="flex items-center gap-2 border-t border-base-content/10 p-2 text-xs" data-testid="bulk-bar">
                 <span className="font-semibold">{chosen.length} selected</span>
-                <button className="btn btn-primary btn-xs ml-auto" onClick={() => setBulkOpen((open) => !open)}>Tag (⌘T)</button>
-                <button className="btn btn-xs" onClick={() => run(async () => {
-                  await invoke("copy_clipboard_entries", { ids: chosen.map((c) => c.id) });
-                  setMessage(`Copied ${chosen.length} clips as one`);
-                })}>Copy combined</button>
+                <button className="btn btn-primary btn-xs ml-auto" onClick={() => { setBulkOpen(true); focusTagInput("bulk-tag"); }}>Tag (⌘T)</button>
+                <button className="btn btn-xs" onClick={() => copyCombined(chosen.map((c) => c.id))}>Copy combined (⌘C)</button>
                 <button className="btn btn-xs" onClick={() => voice(chosen.map((c) => c.id))}>{listening ? "Stop" : "🎙 Voice tag"}</button>
                 <button className="btn btn-xs" onClick={() => copyContext(chosen.map((c) => c.id))}>As context</button>
                 <button className="btn btn-ghost btn-xs" onClick={() => setSelected(new Set())}>Clear</button>
@@ -671,7 +704,7 @@ export default function PopupView() {
                         <button aria-label={`Remove tag ${label}`} onClick={() => setTagOn([active.id], label, false)}>×</button>
                       </span>
                     ))}
-                    <TagInput id="inline-tag" onAdd={(name) => setTagOn([active.id], name, true)} />
+                    <TagInput id="inline-tag" onDone={backToList} onAdd={(name) => setTagOn([active.id], name, true)} />
                   </div>
 
                   {(active.kind === "Image" || active.kind === "File") && (
@@ -716,7 +749,7 @@ export default function PopupView() {
       )}
 
       <footer className="flex gap-3 border-t border-base-content/10 px-3 py-1 text-[10px] opacity-70">
-        <span>↑↓ Move</span><span>↵ Paste</span><span>⌘1–9 Paste</span><span>Space Pocket</span><span>⌘T Tag</span><span>⌘D Density</span><span>Esc Close</span>
+        <span>↑↓ Move</span><span>↵ Paste</span><span>⌘1–9 Paste</span><span>Space Pocket</span><span>⌘A All</span><span>⌘C Copy</span><span>⌘T Tag</span><span>⌘D Density</span><span>Esc Close</span>
         {remaining > 0 && (
           <button className="underline" onClick={() => run(() => invoke("stop_sequence"))}>Stop sequence ({remaining} left)</button>
         )}
