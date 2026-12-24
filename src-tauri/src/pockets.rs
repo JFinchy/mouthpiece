@@ -1345,11 +1345,9 @@ pub fn voice_clip_command(app: AppHandle, ids: Vec<String>) -> Result<String, St
     if ids.is_empty() {
         return Err("Select a clip first.".to_string());
     }
-    let heard = crate::cli_server::listen_with(
+    let heard = crate::cli_server::listen_for_popup(
         &app,
-        Some("Say “tag …” or an edit, then press your dictation shortcut".to_string()),
-        Some(60),
-        &|| false,
+        "Say “tag …” or an edit, then press your dictation shortcut".to_string(),
     )?;
     let disabled = crate::config::load(&app).paste_edits_off;
     match crate::voice::parse(&heard, &disabled) {
@@ -1384,8 +1382,11 @@ pub fn voice_clip_command(app: AppHandle, ids: Vec<String>) -> Result<String, St
             let text = clip.body.ok_or("That clip has no stored text to edit.")?;
             let edited = crate::paste_edit::apply(&edit, &text)
                 .map_err(|_| format!("Couldn't apply “{heard}” to this clip."))?;
-            if likely_secret(&edited) {
+            if likely_secret(&edited) || in_vault(&app, &edited)? {
                 return Err("The result looks like a secret, so it wasn't saved.".to_string());
+            }
+            if edited.len() > MAX_TEXT_BYTES {
+                return Err("The result is too large to save.".to_string());
             }
             // A new clip, so the original is still there.
             let (kind, tags) = classify(&edited);

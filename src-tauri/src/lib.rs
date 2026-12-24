@@ -540,6 +540,7 @@ pub fn run() {
             pockets::ocr_clipboard_entry,
             pockets::quick_look_clipboard_entry,
             popup::set_keep_images,
+            popup::stop_voice_command,
             popup::set_ai_tagging,
             popup::set_agent_clipboard,
             pockets::copy_context_bundle,

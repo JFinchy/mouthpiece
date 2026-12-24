@@ -253,7 +253,7 @@ export default function PopupView() {
 
   // Records one spoken command; the button (or your shortcut) stops it.
   function voice(ids: string[]) {
-    if (listening) return run(() => invoke("toggle_recording_command"));
+    if (listening) return run(() => invoke("stop_voice_command"));
     if (!ids.length) return;
     setListening(true);
     setMessage("Listening: say “tag …” or an edit");

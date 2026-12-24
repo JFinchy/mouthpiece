@@ -223,6 +223,7 @@ fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         };
         if matches!(event, tauri::WindowEvent::Focused(false)) && !authenticating() {
             let _ = blurred.hide();
+            crate::cli_server::end_popup_voice(blurred.app_handle(), true);
         }
     });
     Ok(window)
@@ -300,6 +301,7 @@ pub fn toggle(app: &AppHandle) {
         {
             Some(window) => {
                 let _ = window.hide();
+                crate::cli_server::end_popup_voice(&handle, true);
             }
             None => show_now(&handle),
         }
@@ -317,6 +319,12 @@ pub fn hide_popup(app: AppHandle) {
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.hide();
     }
+    crate::cli_server::end_popup_voice(&app, true);
+}
+
+#[tauri::command]
+pub fn stop_voice_command(app: AppHandle) {
+    crate::cli_server::end_popup_voice(&app, false);
 }
 
 /// Closes the popup, which hands the keyboard back to the app in front, then

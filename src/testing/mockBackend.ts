@@ -1125,6 +1125,7 @@ export function installMockBackend() {
     },
     copy_context_bundle: (args) => (args.ids as string[]).length,
     voice_clip_command: () => "Tagged #dev",
+    stop_voice_command: () => null,
     show_popup: () => null,
     hide_popup: () => null,
     get_popup_settings: () => ({ ...state.popup, shortcut: { ...state.popup.shortcut } }),

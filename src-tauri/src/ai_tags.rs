@@ -89,12 +89,17 @@ pub fn suggest_later(app: &AppHandle, id: String) {
 
 /// Dictation cleanup uses the same model and goes first.
 fn wait_until_idle(app: &AppHandle) -> bool {
-    for _ in 0..120 {
+    // Quiet for a few seconds: not recording, nor still cleaning up.
+    let mut quiet = 0;
+    for _ in 0..240 {
+        std::thread::sleep(Duration::from_millis(500));
         let state = app.state::<crate::recording::RecordingState>();
-        if matches!(state.capture.state(), crate::capture::CaptureState::Idle) {
+        let idle = matches!(state.capture.state(), crate::capture::CaptureState::Idle)
+            && !crate::discard::is_processing(app);
+        quiet = if idle { quiet + 1 } else { 0 };
+        if quiet >= 6 {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(500));
     }
     false
 }
