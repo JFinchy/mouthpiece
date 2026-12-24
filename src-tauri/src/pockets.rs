@@ -150,6 +150,7 @@ pub struct ClipView {
     /// The Type on its own, and the descriptor tags without it.
     kind: String,
     labels: Vec<String>,
+    vault: bool,
 }
 
 impl ClipView {
@@ -165,6 +166,7 @@ impl ClipView {
         } else {
             type_label(&clip.kind)
         };
+        let label = if clip.vault { "Vault" } else { label };
         let kind = label.to_string();
         let labels = clip.tags.clone();
         let mut tags = vec![kind.clone()];
@@ -183,6 +185,7 @@ impl ClipView {
             tags,
             kind,
             labels,
+            vault: clip.vault,
         }
     }
 }
@@ -203,12 +206,6 @@ fn tag_name(raw: &str) -> Result<String, String> {
             .all(|c| c.is_alphanumeric() || c == '-' || c == '_');
     if !valid {
         return Err("Tags are up to 32 letters, numbers, - or _.".to_string());
-    }
-    // Accepting these now would suggest the clip is protected. It isn't yet.
-    if ["key", "password", "token"].contains(&name.as_str()) {
-        return Err(format!(
-            "#{name} is reserved for the Vault, which isn't built yet."
-        ));
     }
     Ok(name)
 }
@@ -644,7 +641,7 @@ fn ingest_snapshot(
     }
     // Critical invariant: a likely secret is dropped here, before the store,
     // DTO, event, AI, or logging layer can observe it.
-    let stored_text = stored_text_for(&text);
+    let stored_text = stored_text_for(&text).filter(|text| !in_vault(app, text));
     let sensitive = stored_text.is_none();
     if sensitive && pin {
         // The hotkey/button must never silently create a permanent secret.
@@ -714,7 +711,7 @@ pub fn save_recognized_text(app: &AppHandle, text: &str, epoch: u64) -> Result<b
     if stale() || text.is_empty() || text.len() > MAX_TEXT_BYTES {
         return Ok(false);
     }
-    let stored = stored_text_for(text);
+    let stored = stored_text_for(text).filter(|text| !in_vault(app, text));
     let (kind, mut tags) = match stored {
         Some(text) => (Kind::Ocr, classify(text).1),
         None => (Kind::Text, Vec::new()),
@@ -989,6 +986,26 @@ pub fn tag_clipboard_entries(
     crate::privacy::require_history_unlocked(&app)?;
     // Removing must work for any existing tag, reserved or not.
     let name = if add { tag_name(&tag)? } else { tag };
+    // Tagging a clip `#key`, `#password` or `#token` moves it to the Vault.
+    if add && crate::vault::LABELS.contains(&name.as_str()) {
+        let key = crate::vault::key(&app)?;
+        return mutate(&app, |tx| {
+            for id in &ids {
+                let clip = tx.get(id)?.ok_or("That clip no longer exists.")?;
+                if clip.vault {
+                    tx.set_tag(std::slice::from_ref(id), &name, true)?;
+                    continue;
+                }
+                let text = clip
+                    .body
+                    .ok_or("That clip has no stored text to protect.")?;
+                let (nonce, data) = crate::vault::encrypt(&key, id, &text)?;
+                let print = crate::vault::fingerprint(&key, &text);
+                tx.move_to_vault(id, &name, &nonce, &data, &print)?;
+            }
+            Ok(())
+        });
+    }
     mutate(&app, |tx| tx.set_tag(&ids, &name, add))
 }
 
@@ -1012,6 +1029,54 @@ fn clip_text(
     }
 }
 
+/// Encrypts what is on the clipboard now, without it ever entering history.
+#[tauri::command(async)]
+pub fn save_clipboard_to_vault(app: AppHandle, label: String) -> Result<(), String> {
+    crate::privacy::require_history_unlocked(&app)?;
+    if !crate::vault::LABELS.contains(&label.as_str()) {
+        return Err("Choose key, password or token.".to_string());
+    }
+    let text = crate::pasteboard::read_text()?
+        .filter(|text| !text.trim().is_empty())
+        .ok_or("The clipboard has no text to save. Values marked private can't be read.")?;
+    if text.len() > MAX_TEXT_BYTES {
+        return Err("That's too large for the Vault.".to_string());
+    }
+    let key = crate::vault::key(&app)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let (nonce, data) = crate::vault::encrypt(&key, &id, &text)?;
+    let print = crate::vault::fingerprint(&key, &text);
+    mutate(&app, |tx| {
+        tx.add_vault_clip(&id, &text, &label, (&nonce, &data, &print), now_ms())
+    })
+}
+
+/// Whether this exact value is in the Vault, so it isn't stored again in the
+/// clear. If the key can't be read, it's treated as if it were.
+fn in_vault(app: &AppHandle, text: &str) -> bool {
+    match with_store(app, |tx| tx.has_vault()) {
+        Ok(false) => false,
+        Ok(true) => match crate::vault::key(app) {
+            Ok(key) => with_store(app, |tx| {
+                tx.is_vaulted(&crate::vault::fingerprint(&key, text))
+            })
+            .unwrap_or(true),
+            Err(err) => {
+                crate::applog!("vault: {err}");
+                true
+            }
+        },
+        Err(_) => false,
+    }
+}
+
+/// A Vault clip's text. Needs the Vault unlocked.
+fn vault_text(app: &AppHandle, id: &str) -> Result<String, String> {
+    crate::vault::require_open(app)?;
+    let (nonce, data) = with_store(app, |tx| tx.vault_blob(id))?;
+    crate::vault::decrypt(&crate::vault::key(app)?, id, &nonce, &data)
+}
+
 /// Full text for the inspector; the list only carries a bounded preview.
 #[tauri::command(async)]
 pub fn get_clipboard_text(
@@ -1031,8 +1096,21 @@ pub fn use_clipboard_entry(
     transform: Option<crate::transforms::Transform>,
     paste: bool,
 ) -> Result<(), String> {
-    let text = clip_text(&app, &id, transform)?;
+    crate::privacy::require_history_unlocked(&app)?;
     let clip = with_store(&app, |tx| tx.get(&id))?.ok_or("That clip no longer exists.")?;
+    if clip.vault {
+        if transform.is_some() {
+            return Err("Vault clips can't be transformed.".to_string());
+        }
+        // Marked concealed, so this and other clipboard tools don't keep it.
+        crate::pasteboard::write_concealed_text(&vault_text(&app, &id)?)?;
+        return if paste {
+            crate::popup::paste_clipboard(&app)
+        } else {
+            Ok(())
+        };
+    }
+    let text = clip_text(&app, &id, transform)?;
     let media = match clip.kind.as_str() {
         "image" => Some((read_image(&app, &id, false)?, true)),
         "file" => Some((text.clone().into_bytes(), false)),
@@ -1269,6 +1347,9 @@ pub fn copy_clipboard_entries(app: AppHandle, ids: Vec<String>) -> Result<(), St
     if selected.iter().any(|clip| clip.kind == "image") {
         return Err("Images can't be combined with text.".to_string());
     }
+    if selected.iter().any(|clip| clip.vault) {
+        return Err("Vault clips can't be combined or exported.".to_string());
+    }
     if selected.iter().any(|clip| clip.sensitive) {
         return Err("A sensitive marker has no stored text and can't be combined.".to_string());
     }
@@ -1356,7 +1437,7 @@ mod tests {
     #[test]
     fn tag_names_are_tidied_and_vault_names_are_refused() {
         assert_eq!(tag_name(" #SQL  Query ").unwrap(), "sql-query");
-        for bad in ["", "#", "a b!", "Password", "#token", &"x".repeat(33)] {
+        for bad in ["", "#", "a!", &"x".repeat(33)] {
             assert!(tag_name(bad).is_err(), "{bad}");
         }
     }

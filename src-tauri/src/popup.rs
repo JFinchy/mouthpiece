@@ -7,6 +7,7 @@
 
 use crate::config::ShortcutConfig;
 use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
@@ -30,6 +31,8 @@ pub struct PopupState {
     error: Mutex<Option<String>>,
     /// The app that was in front when the popup opened.
     target: Mutex<Option<i32>>,
+    /// The Touch ID sheet takes focus; the popup mustn't close for that.
+    authenticating: AtomicBool,
 }
 
 impl PopupState {
@@ -138,7 +141,13 @@ fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     let blurred = window.clone();
     window.on_window_event(move |event| {
         // Clicking anywhere else puts it away.
-        if matches!(event, tauri::WindowEvent::Focused(false)) {
+        let authenticating = || {
+            blurred
+                .state::<PopupState>()
+                .authenticating
+                .load(Ordering::SeqCst)
+        };
+        if matches!(event, tauri::WindowEvent::Focused(false)) && !authenticating() {
             let _ = blurred.hide();
         }
     });
@@ -188,6 +197,24 @@ fn show_now(app: &AppHandle) {
         }
         Err(err) => crate::screen_ocr::notice(app, err, true),
     }
+}
+
+/// Asks for Touch ID without losing the popup to the system sheet.
+pub fn authenticate(app: &AppHandle, reason: &str) -> Result<(), String> {
+    let state = app.state::<PopupState>();
+    state.authenticating.store(true, Ordering::SeqCst);
+    let result = crate::privacy::authenticate(reason);
+    state.authenticating.store(false, Ordering::SeqCst);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle
+            .get_webview_window(LABEL)
+            .filter(|w| w.is_visible().unwrap_or(false))
+        {
+            let _ = window.show();
+        }
+    });
+    result
 }
 
 pub fn toggle(app: &AppHandle) {

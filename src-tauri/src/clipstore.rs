@@ -168,6 +168,8 @@ pub struct Clip {
     pub updated_ms: u64,
     pub source: Option<Source>,
     pub sensitive: bool,
+    /// Encrypted: there is no body to read.
+    pub vault: bool,
     pub pinned: bool,
     pub tags: Vec<String>,
 }
@@ -267,7 +269,7 @@ pub struct Tx<'a>(rusqlite::Transaction<'a>);
 
 const SELECT: &str = "SELECT c.rowid, c.id, c.kind, c.body, c.updated_ms, c.source_app,
     c.source_bundle, c.source_declared, c.sensitive,
-    EXISTS(SELECT 1 FROM pocket_items p WHERE p.clip_rowid = c.rowid)
+    EXISTS(SELECT 1 FROM pocket_items p WHERE p.clip_rowid = c.rowid), c.vault
   FROM clips c";
 
 impl Tx<'_> {
@@ -470,6 +472,7 @@ impl Tx<'_> {
                         source,
                         sensitive: row.get(8)?,
                         pinned: row.get(9)?,
+                        vault: row.get(10)?,
                         tags: Vec::new(),
                     },
                 ))
@@ -617,6 +620,114 @@ impl Tx<'_> {
         Ok(ids)
     }
 
+    fn vault_row(
+        &self,
+        rowid: i64,
+        label: &str,
+        nonce: &[u8],
+        ciphertext: &[u8],
+        fingerprint: &str,
+    ) -> Result<(), String> {
+        self.0
+            .execute(
+                "INSERT INTO vault(clip_rowid, nonce, ciphertext) VALUES(?1, ?2, ?3)",
+                params![rowid, nonce, ciphertext],
+            )
+            .map_err(db_error)?;
+        self.0
+            .execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES('vault:' || ?1, ?2)",
+                params![fingerprint, rowid],
+            )
+            .map_err(db_error)?;
+        self.tag_row(rowid, label, "user")
+    }
+
+    /// Replaces a stored clip's text with ciphertext and takes it out of every
+    /// Pocket. `secure_delete` overwrites the old text.
+    pub fn move_to_vault(
+        &self,
+        id: &str,
+        label: &str,
+        nonce: &[u8],
+        ciphertext: &[u8],
+        fingerprint: &str,
+    ) -> Result<(), String> {
+        let rowid: i64 = self
+            .0
+            .query_row(
+                "UPDATE clips SET vault = 1, body = NULL, body_bytes = 0,
+                   content_hash = NULL, kind = 'text'
+                 WHERE id = ?1 AND body IS NOT NULL AND kind NOT IN ('image','file')
+                 RETURNING rowid",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(db_error)?
+            .ok_or("Only text clips can go in the Vault.")?;
+        self.0
+            .execute("DELETE FROM pocket_items WHERE clip_rowid = ?1", [rowid])
+            .map_err(db_error)?;
+        self.vault_row(rowid, label, nonce, ciphertext, fingerprint)
+    }
+
+    /// A Vault clip that was never in history. Any plain copy of the same
+    /// text is removed.
+    pub fn add_vault_clip(
+        &self,
+        id: &str,
+        plain: &str,
+        label: &str,
+        sealed: (&[u8], &[u8], &str),
+        now_ms: u64,
+    ) -> Result<(), String> {
+        self.0
+            .execute("DELETE FROM clips WHERE content_hash = ?1", [hash(plain)])
+            .map_err(db_error)?;
+        let sequence = self.next_sequence()?;
+        self.0
+            .execute(
+                "INSERT INTO clips(id, kind, created_ms, updated_ms, sequence, vault)
+                 VALUES(?1, 'text', ?2, ?2, ?3, 1)",
+                params![id, now_ms as i64, sequence],
+            )
+            .map_err(db_error)?;
+        let rowid = self.0.last_insert_rowid();
+        self.vault_row(rowid, label, sealed.0, sealed.1, sealed.2)?;
+        self.drop_unused_tags()
+    }
+
+    pub fn vault_blob(&self, id: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+        self.0
+            .query_row(
+                "SELECT v.nonce, v.ciphertext FROM vault v
+                 JOIN clips c ON c.rowid = v.clip_rowid WHERE c.id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db_error)?
+            .ok_or_else(|| "That Vault clip no longer exists.".to_string())
+    }
+
+    pub fn has_vault(&self) -> Result<bool, String> {
+        self.0
+            .query_row("SELECT EXISTS(SELECT 1 FROM vault)", [], |row| row.get(0))
+            .map_err(db_error)
+    }
+
+    pub fn is_vaulted(&self, fingerprint: &str) -> Result<bool, String> {
+        self.0
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM meta m JOIN vault v ON v.clip_rowid = m.value
+                   WHERE m.key = 'vault:' || ?1)",
+                [fingerprint],
+                |row| row.get(0),
+            )
+            .map_err(db_error)
+    }
+
     pub fn delete(&self, id: &str) -> Result<(), String> {
         match self
             .0
@@ -632,7 +743,10 @@ impl Tx<'_> {
     }
 
     pub fn clear(&self) -> Result<(), String> {
-        self.0.execute("DELETE FROM clips", []).map_err(db_error)?;
+        // Clear all empties history. Vault clips are deleted one at a time.
+        self.0
+            .execute("DELETE FROM clips WHERE vault = 0", [])
+            .map_err(db_error)?;
         self.drop_unused_tags()
     }
 
@@ -673,7 +787,7 @@ impl Tx<'_> {
         let mut removed = self
             .0
             .execute(
-                "DELETE FROM clips WHERE updated_ms < ?1
+                "DELETE FROM clips WHERE updated_ms < ?1 AND vault = 0
                    AND rowid NOT IN (SELECT clip_rowid FROM pocket_items)",
                 [cutoff],
             )
@@ -704,7 +818,8 @@ impl Tx<'_> {
                        row_number() OVER newest AS position,
                        sum(body_bytes) OVER newest AS running
                      FROM clips
-                     WHERE rowid NOT IN (SELECT clip_rowid FROM pocket_items)
+                     WHERE vault = 0
+                       AND rowid NOT IN (SELECT clip_rowid FROM pocket_items)
                      WINDOW newest AS (ORDER BY updated_ms DESC, sequence DESC)
                    )
                    WHERE position > ?1 OR running > ?2
@@ -890,6 +1005,35 @@ mod tests {
         let bad = vec![ids[0].clone(), "gone".to_string()];
         assert!(db.transaction(|tx| tx.set_tag(&bad, "x", true)).is_err());
         assert!(bodies(&mut db, "#x").is_empty());
+    }
+
+    #[test]
+    fn vault_clips_have_no_text_and_outlive_retention_and_clear() {
+        let temp = Temp::new();
+        let mut db = temp.db();
+        let id = db
+            .transaction(|tx| Ok(tx.save(clip("s3cret-value", 1))?.id))
+            .unwrap();
+        db.transaction(|tx| {
+            tx.move_to_vault(&id, "password", &[0; 12], b"sealed", "f1")?;
+            tx.add_vault_clip("v2", "other", "key", (&[1; 12], b"x", "f2"), 2)?;
+            tx.enforce_limits(1, 10_u64.pow(12))?;
+            tx.clear()
+        })
+        .unwrap();
+        db.transaction(|tx| {
+            let found = tx.search("#password")?;
+            assert!(found[0].vault && found[0].body.is_none());
+            assert!(tx.search("s3cret")?.is_empty());
+            assert_eq!(tx.vault_blob(&id)?.1, b"sealed");
+            assert!(tx.is_vaulted("f1")? && !tx.is_vaulted("nope")?);
+            tx.delete(&id)?;
+            assert!(!tx.is_vaulted("f1")?);
+            Ok(())
+        })
+        .unwrap();
+        let bytes = std::fs::read(temp.0.join("clips.db")).unwrap();
+        assert!(!bytes.windows(12).any(|w| w == b"s3cret-value"));
     }
 
     #[test]

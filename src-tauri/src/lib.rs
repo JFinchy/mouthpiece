@@ -71,6 +71,7 @@ mod system_audio;
 mod theme;
 mod transforms;
 mod undo;
+mod vault;
 mod voice_isolation;
 mod webhook;
 mod widget;
@@ -534,6 +535,10 @@ pub fn run() {
             pockets::ocr_clipboard_entry,
             pockets::quick_look_clipboard_entry,
             popup::set_keep_images,
+            vault::get_vault_status,
+            vault::unlock_vault,
+            vault::lock_vault,
+            pockets::save_clipboard_to_vault,
             pockets::get_pocket_shortcut,
             pockets::set_pocket_shortcut,
             compare::get_compare_settings,
@@ -708,6 +713,7 @@ pub fn run() {
             app.manage(screen_ocr::ScreenOcrState::new());
             screen_ocr::init(app.handle(), &saved_config);
             app.manage(popup::PopupState::default());
+            app.manage(vault::VaultState::default());
             popup::init(app.handle(), &saved_config);
 
             app.manage(DoubleTapState::new(saved_config.double_tap_fn_enabled));
