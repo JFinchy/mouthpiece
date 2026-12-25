@@ -1,0 +1,15 @@
+{
+  "default": "deny",
+  "allow": [
+    "navigate",
+    "snapshot",
+    "screenshot",
+    "read",
+    "scroll",
+    "wait",
+    "click",
+    "fill",
+    "press",
+    "select"
+  ]
+}

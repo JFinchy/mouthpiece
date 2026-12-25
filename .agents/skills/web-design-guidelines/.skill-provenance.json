@@ -1,0 +1,8 @@
+{
+  "skill_name": "web-design-guidelines",
+  "owner_repo": "vercel-labs/agent-skills",
+  "skill_path": "skills/web-design-guidelines",
+  "commit_sha": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+  "content_sha256": "fcbcb524bfd79565d5140f0e6e29d36a88359b408551f1d27240b6c9cdb5b130",
+  "installed_at": "2026-12-14T03:43:48Z"
+}

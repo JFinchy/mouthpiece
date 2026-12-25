@@ -1,0 +1,4 @@
+{
+  "maxOutput": 12000,
+  "idleTimeout": "3m"
+}

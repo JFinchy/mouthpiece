@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "web-ui": {
+      "ui_mode": "pure-md",
+      "skills": [
+        "animate",
+        "frontend-design",
+        "web-design-guidelines"
+      ]
+    }
+  }
+}
