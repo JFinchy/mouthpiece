@@ -114,10 +114,11 @@ use models::{download_model, list_models, set_active_model};
 use modes::{get_modes, list_running_apps, set_modes};
 use recording::{
     get_active_input_device, get_audio_device_status, get_copy_only, get_hold_to_talk,
-    get_isolated_voice_enabled, get_last_frontmost_app, get_next_mode_override,
+    get_isolated_voice_enabled, get_keep_clipboard, get_last_frontmost_app, get_next_mode_override,
     get_press_enter_enabled, get_vocabulary, list_input_devices, set_copy_only, set_hold_to_talk,
-    set_input_device, set_isolated_voice_enabled, set_next_mode_override, set_press_enter_enabled,
-    set_vocabulary, toggle_recording, toggle_recording_command, RecordingState,
+    set_input_device, set_isolated_voice_enabled, set_keep_clipboard, set_next_mode_override,
+    set_press_enter_enabled, set_vocabulary, toggle_recording, toggle_recording_command,
+    RecordingState,
 };
 use shortcut::{get_shortcut, set_shortcut, PushToTalkState};
 use snippets::{get_snippets, set_snippets};
@@ -503,6 +504,8 @@ pub fn run() {
             get_vocabulary,
             get_hold_to_talk,
             set_hold_to_talk,
+            get_keep_clipboard,
+            set_keep_clipboard,
             set_vocabulary,
             recording::get_vocabulary_origins,
             project::get_project_names_enabled,

@@ -1,5 +1,6 @@
 use rdev::{simulate, EventType, Key};
-use std::{thread, time::Duration};
+use std::{sync::Mutex, thread, time::Duration};
+use tauri::AppHandle;
 
 const PASTE_SETTLE_BEFORE_ENTER: Duration = Duration::from_millis(150);
 
@@ -17,8 +18,11 @@ pub fn accessibility_trusted() -> bool {
 /// used by the "copy only" setting, and doesn't need Accessibility
 /// permission since it never sends a synthetic keystroke.
 pub fn copy_text(text: &str) -> Result<(), String> {
+    copy_generated(text).map(|_| ())
+}
+
+fn copy_generated(text: &str) -> Result<i64, String> {
     crate::pasteboard::write_generated_text(text, Some(crate::pasteboard::GENERATED_SOURCE))
-        .map(|_| ())
 }
 
 /// Native copy for Settings pages whose window may not own browser clipboard
@@ -34,6 +38,52 @@ pub fn copy_text_command(text: String) -> Result<(), String> {
 /// synthetic keystroke — checking first turns that into a visible error
 /// instead of a paste that mysteriously never happens.
 pub fn paste_text(text: &str) -> Result<(), String> {
+    paste(text).map(|_| ())
+}
+
+/// How long the dictated text stays on the clipboard before what was there
+/// comes back. ⌘V is only queued when sent, so this has to outlast a busy
+/// app getting round to it; nothing waits on it.
+const RESTORE_AFTER: Duration = Duration::from_millis(1500);
+
+/// The generation of a dictation still waiting to give the clipboard back.
+static BORROWED: Mutex<Option<i64>> = Mutex::new(None);
+
+/// [`paste_text`] for dictated words. With "keep my clipboard" on, what was
+/// copied before is back shortly after the paste.
+pub fn paste_dictation(app: &AppHandle, text: &str) -> Result<(), String> {
+    if !crate::config::load(app).keep_clipboard {
+        return paste_text(text);
+    }
+    let mut borrowed = BORROWED.lock().unwrap_or_else(|e| e.into_inner());
+    // A second dictation before the restore keeps the first one's copy,
+    // rather than saving the first dictation's words as "yours".
+    let still_holding = borrowed.is_some() && crate::pasteboard::change_count().ok() == *borrowed;
+    // Reading someone else's copy would raise macOS's paste prompt unless
+    // it's allowed, so without that the clipboard isn't kept.
+    let holding = still_holding
+        || (crate::pasteboard::access_behavior().allows_background()
+            && crate::pasteboard::hold().unwrap_or(false));
+    *borrowed = None;
+    let generation = paste(text)?;
+    if holding {
+        *borrowed = Some(generation);
+        thread::spawn(move || {
+            thread::sleep(RESTORE_AFTER);
+            let mut borrowed = BORROWED.lock().unwrap_or_else(|e| e.into_inner());
+            if *borrowed == Some(generation) {
+                *borrowed = None;
+                if let Err(err) = crate::pasteboard::put_back(generation) {
+                    crate::applog!("paste: couldn't restore the clipboard: {err}");
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Returns the clipboard generation that holds the pasted text.
+fn paste(text: &str) -> Result<i64, String> {
     if !accessibility_trusted() {
         return Err(
             "Accessibility permission not granted. Enable Mouthpiece in System Settings > \
@@ -42,7 +92,7 @@ pub fn paste_text(text: &str) -> Result<(), String> {
         );
     }
 
-    copy_text(text)?;
+    let mut generation = copy_generated(text)?;
 
     // Read the clipboard back and confirm it holds this text before sending
     // Cmd+V, re-issuing the write if not, rather than trusting one fixed
@@ -60,7 +110,9 @@ pub fn paste_text(text: &str) -> Result<(), String> {
             verified = true;
             break;
         }
-        let _ = copy_text(text);
+        if let Ok(again) = copy_generated(text) {
+            generation = again;
+        }
     }
     if !verified {
         crate::applog!(
@@ -69,7 +121,8 @@ pub fn paste_text(text: &str) -> Result<(), String> {
         );
     }
 
-    command_chord(Chord::Paste)
+    command_chord(Chord::Paste)?;
+    Ok(generation)
 }
 
 /// Sends ⌘V for something already on the clipboard.

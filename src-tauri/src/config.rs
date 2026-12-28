@@ -180,6 +180,10 @@ pub struct AppConfig {
     /// starts one that runs until the next press.
     #[serde(default = "default_true")]
     pub hold_to_talk: bool,
+    /// Give the clipboard back after a dictation pastes through it. Off by
+    /// default: on, the dictated text is no longer there to paste again.
+    #[serde(default)]
+    pub keep_clipboard: bool,
     /// Skip LLM refinement when the transcript is already clean (see
     /// `pipeline::refinement_needed`). Refinement costs seconds per
     /// dictation and mostly returned the text unchanged. On by default.
@@ -342,6 +346,7 @@ impl Default for AppConfig {
             theme: crate::theme::Theme::default(),
             press_enter_enabled: false,
             hold_to_talk: true,
+            keep_clipboard: false,
             llm_only_when_needed: true,
             ambient_enabled: false,
             snippets: crate::snippets::default_snippets(),

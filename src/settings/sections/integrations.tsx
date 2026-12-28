@@ -84,11 +84,17 @@ export function WebhookSection() {
 export function DeliverySection() {
   const [copyOnly, setCopyOnly] = useState(false);
   const [pressEnterEnabled, setPressEnterEnabled] = useState(false);
+  const [keepClipboard, setKeepClipboard] = useState(false);
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    Promise.all([invoke<boolean>("get_copy_only"), invoke<boolean>("get_press_enter_enabled")])
-      .then(([copyOnlyValue, pressEnterValue]) => {
+    Promise.all([
+      invoke<boolean>("get_copy_only"),
+      invoke<boolean>("get_press_enter_enabled"),
+      invoke<boolean>("get_keep_clipboard"),
+    ])
+      .then(([copyOnlyValue, pressEnterValue, keepClipboardValue]) => {
+        setKeepClipboard(keepClipboardValue);
         setCopyOnly(copyOnlyValue);
         setPressEnterEnabled(pressEnterValue);
       })
@@ -112,6 +118,14 @@ export function DeliverySection() {
     });
   }
 
+  function toggleKeepClipboard(enabled: boolean) {
+    setKeepClipboard(enabled);
+    invoke("set_keep_clipboard", { enabled }).catch((err) => {
+      notifyError("set_keep_clipboard", err);
+      setKeepClipboard(!enabled);
+    });
+  }
+
   return (
     <div className="mb-4 border-b border-base-content/10 pb-3">
       <label className="mb-1 block text-xs font-medium opacity-70">Delivery</label>
@@ -127,6 +141,18 @@ export function DeliverySection() {
               onChange={(e) => toggleCopyOnly(e.target.checked)}
             />
             Copy only — don't auto-paste into the active app
+          </label>
+          <label className="flex items-center gap-1.5 text-xs">
+            <input
+              type="checkbox"
+              className="checkbox checkbox-xs"
+              checked={keepClipboard}
+              disabled={copyOnly}
+              onChange={(e) => toggleKeepClipboard(e.target.checked)}
+            />
+            Keep my clipboard — put back what you had copied after pasting. Needs Paste from Other Apps set to
+            Always Allow on newer macOS.
+            {copyOnly && " (disabled while copy only is on)"}
           </label>
           <label className="flex items-center gap-1.5 text-xs">
             <input
