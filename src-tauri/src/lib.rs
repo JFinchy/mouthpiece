@@ -789,6 +789,8 @@ pub fn run() {
 
             app.manage(ambient::AmbientState::new());
             app.manage(prompter::PrompterState::default());
+            let typing = app.handle().clone();
+            paste::set_before_typing(move || prompter::release_keyboard(&typing));
             app.manage(cli_server::CliState::default());
             jargon::init(app.handle());
             cli_server::start(app.handle());

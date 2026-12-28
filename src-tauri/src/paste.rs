@@ -95,6 +95,7 @@ pub fn press_enter() -> Result<(), String> {
     // handle a paste asynchronously; a Return sent right behind Cmd+V can be
     // processed first and submit an empty or partial line.
     thread::sleep(PASTE_SETTLE_BEFORE_ENTER);
+    before_typing();
     send(EventType::KeyPress(Key::Return))?;
     send(EventType::KeyRelease(Key::Return))?;
     Ok(())
@@ -145,6 +146,7 @@ const CHORD_GAP: Duration = Duration::from_millis(15);
 /// timing, or on modifiers the user is physically holding.
 #[cfg(target_os = "macos")]
 fn command_chord(chord: Chord) -> Result<(), String> {
+    before_typing();
     command_chord_with_gap(chord, CHORD_GAP)
 }
 
@@ -207,6 +209,7 @@ fn chord_events(chord: Chord) -> Result<Vec<core_graphics::event::CGEvent>, Stri
 
 #[cfg(not(target_os = "macos"))]
 fn command_chord(chord: Chord) -> Result<(), String> {
+    before_typing();
     let letter = match chord {
         Chord::Paste => Key::KeyV,
         Chord::Undo => Key::KeyZ,
@@ -223,9 +226,24 @@ fn command_chord(chord: Chord) -> Result<(), String> {
     Ok(())
 }
 
+static BEFORE_TYPING: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Sets what runs before any synthesized keystroke, so a window of ours
+/// that holds the keyboard can give it back first.
+pub fn set_before_typing(hook: impl Fn() + Send + Sync + 'static) {
+    let _ = BEFORE_TYPING.set(Box::new(hook));
+}
+
+fn before_typing() {
+    if let Some(hook) = BEFORE_TYPING.get() {
+        hook();
+    }
+}
+
 /// Simulates exactly `count` Backspace presses, for "scratch that" in
 /// terminals: deletes what was pasted and nothing else.
 pub fn send_backspaces(count: usize) -> Result<(), String> {
+    before_typing();
     require_accessibility()?;
     // Tighter than `send`'s 20ms gap, which would take seconds for a long
     // line; the count is capped well below where this could drop events.
@@ -250,6 +268,18 @@ mod tests {
     /// The regression for the bare "v": the letter must carry Command by
     /// itself, built while no Cmd is held at all (as when the OS hasn't yet
     /// absorbed the Cmd keydown). Building events needs no permission.
+    #[test]
+    fn our_windows_are_asked_for_the_keyboard_before_typing() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        set_before_typing(|| {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+        });
+        // No presses, so nothing is typed into whatever is in front.
+        let _ = send_backspaces(0);
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn the_paste_letter_carries_command_without_cmd_being_held() {

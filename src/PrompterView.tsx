@@ -135,7 +135,8 @@ export default function PrompterView() {
       </div>
 
       {data.error && (
-        <p role="alert" className="shrink-0 px-4 pb-1 text-center text-xs text-error">
+        // Above the controls, which are drawn over the bottom of the panel.
+        <p role="alert" className="relative z-10 mb-11 shrink-0 px-4 text-center text-xs text-error">
           {data.error}
         </p>
       )}

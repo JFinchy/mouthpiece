@@ -22,8 +22,9 @@ with a real voice and mic, and that the rest of the app is unaffected.
 3. Stop mid-sentence and say something unrelated, then carry on.
 4. Skip a whole paragraph and keep reading.
 5. Click the panel, then try Space, ← →, Esc.
-6. While it's running, hold the dictation shortcut in another app, dictate
-   a sentence, release.
+6. With the cursor in a text field in another app, click **▶ Start** on
+   the prompter and, without clicking back, hold the dictation shortcut,
+   dictate a sentence, release. Repeat with "scratch that".
 7. Try **Scroll while I talk**, **Fixed speed**, **Floating** (drag and
    resize it) and **Full screen**.
 8. With a full-screen app in front, run `mouthpiece prompt some-file.md`.

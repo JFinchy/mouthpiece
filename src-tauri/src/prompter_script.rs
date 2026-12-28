@@ -195,6 +195,17 @@ impl Script {
         self.tokens.last().map_or(0, |t| t.page + 1)
     }
 
+    /// The start of the page after `position`'s; on the last page, stays
+    /// put, so a presentation remote can't lose your place.
+    pub fn next_page(&self, position: usize) -> usize {
+        let next = self.page_of(position) + 1;
+        if next < self.page_count() {
+            self.page_position(next)
+        } else {
+            position
+        }
+    }
+
     /// The first spoken token of `page`, clamped to the pages there are.
     pub fn page_position(&self, page: usize) -> usize {
         let page = page.min(self.page_count().saturating_sub(1));
@@ -301,7 +312,8 @@ impl Script {
     }
 
     /// A jump past the search window: the last few words heard appear
-    /// exactly, once, further on.
+    /// exactly, once in the whole script, further on. Once, because words
+    /// already read are heard again, and must not be taken for a later copy.
     fn recover(&self, at: usize, heard: &[String]) -> Option<usize> {
         let tail = heard.get(heard.len().checked_sub(RECOVER_WORDS)?..)?;
         if tail.iter().map(String::len).sum::<usize>() < RECOVER_CHARS {
@@ -309,12 +321,12 @@ impl Script {
         }
         let mut found = self
             .words
-            .get(at..)?
             .windows(RECOVER_WORDS)
             .enumerate()
             .filter(|(_, run)| run.iter().zip(tail).all(|(w, h)| &w.norm == h));
         let (start, _) = found.next()?;
-        found.next().is_none().then_some(at + start + RECOVER_WORDS)
+        let end = start + RECOVER_WORDS;
+        (found.next().is_none() && end > at).then_some(end)
     }
 }
 
@@ -496,6 +508,27 @@ mod tests {
         let at = s.follow(0, "Today I want to show you how").unwrap();
         assert_eq!(s.follow(at, "I want to show you how"), None);
         assert_eq!(s.follow(at, "today I want to"), None);
+    }
+
+    #[test]
+    fn rehearing_a_phrase_never_jumps_to_a_later_copy() {
+        let filler = "alpha bravo charlie delta echo foxtrot golf hotel. ".repeat(9);
+        let s = script(&format!(
+            "Today we will cover the database migration plan. {filler} \
+             So that was the database migration plan. Thank you."
+        ));
+        let clip = "today we will cover the database migration plan";
+        let at = s.follow(0, clip).unwrap();
+        assert_eq!(s.follow(at, clip), None);
+    }
+
+    #[test]
+    fn next_page_on_the_last_page_stays_put() {
+        let one = script("One two three.");
+        assert_eq!(one.next_page(2), 2);
+        let two = script("One two.\n---\nThree four.");
+        assert_eq!(two.next_page(0), two.page_position(1));
+        assert_eq!(two.next_page(3), 3);
     }
 
     #[test]

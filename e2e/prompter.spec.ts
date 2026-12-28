@@ -44,7 +44,14 @@ test.describe("prompter window", () => {
   test("shows why it couldn't start", async ({ page }) => {
     await open(page, "prompter", { script: SCRIPT });
     await emit(page, "prompter-progress", { position: 0, paused: true, speaking: false, error: "No microphone." });
-    await expect(page.getByRole("alert")).toHaveText("No microphone.");
+    const alert = page.getByRole("alert");
+    await expect(alert).toHaveText("No microphone.");
+    // In the text is not enough: the controls mustn't be drawn over it.
+    const onTop = await alert.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+    });
+    expect(onTop).toBe(true);
   });
 });
 

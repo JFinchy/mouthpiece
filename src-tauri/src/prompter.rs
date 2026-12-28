@@ -410,7 +410,7 @@ pub fn control(app: &AppHandle, action: Action) {
         Action::Back => move_to(app, |s, at| s.previous_sentence(at)),
         Action::Forward => move_to(app, |s, at| s.next_sentence(at)),
         Action::Restart => move_to(app, |_, _| 0),
-        Action::NextPage => move_to(app, |s, at| s.page_position(s.page_of(at) + 1)),
+        Action::NextPage => move_to(app, |s, at| s.next_page(at)),
         Action::PreviousPage => move_to(app, |s, at| {
             s.page_position(s.page_of(at).saturating_sub(1))
         }),
@@ -597,6 +597,38 @@ fn follow(session: &Session, clip: &[f32], moves: u64) {
             inner.position = position;
         }
     });
+}
+
+/// Gives the keyboard back before Mouthpiece types somewhere else. The
+/// panel takes it when clicked, and a paste meant for the app in front
+/// would otherwise land here and vanish.
+pub fn release_keyboard(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(window) = app.get_webview_window(LABEL) else {
+            return;
+        };
+        let (held, answer) = mpsc::channel();
+        let _ = app.run_on_main_thread(move || {
+            let Ok(pointer) = window.ns_window() else {
+                return;
+            };
+            // SAFETY: this live window, on the main thread.
+            let ns_window = unsafe { &*(pointer as *const objc2_app_kit::NSWindow) };
+            let key = ns_window.isKeyWindow();
+            if key {
+                // Ordering it out is what gives up the keyboard; it comes
+                // straight back without it.
+                ns_window.orderOut(None);
+                ns_window.orderFrontRegardless();
+            }
+            let _ = held.send(key);
+        });
+        if answer.recv_timeout(Duration::from_secs(1)) == Ok(true) {
+            // As the popup does: time for the keyboard to move.
+            std::thread::sleep(Duration::from_millis(80));
+        }
+    }
 }
 
 /// A screen in logical points, and the height of its menu bar.
