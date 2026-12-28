@@ -44,8 +44,9 @@ project's private key.
 
 Settings shows a setup checklist until everything's in place:
 
-1. **Speech model**: download one under Voice (Base, ~57 MB, is a good
-   default).
+1. **Speech model**: download one under Voice. Cohere Nano (~528 MB) is the
+   default and makes the fewest mistakes; Whisper Base (~57 MB) is there if
+   space or download size matters.
 2. **Pasting**: allow Mouthpiece under System Settings → Privacy &
    Security → Accessibility (the checklist's button opens that page). Not
    needed if you turn on copy-only delivery.

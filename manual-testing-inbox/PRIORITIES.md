@@ -29,6 +29,11 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Cohere Nano by default, on a real microphone - see `cohere-default.md`
+- [ ] Vocabulary spelled right without a prompt - see `vocabulary-sounds-like.md`
+- [ ] Hold to talk or tap to keep recording - see `hold-to-talk.md`
+- [ ] Keep my clipboard - see `keep-clipboard.md`
+- [ ] Transcribe an audio or video file - see `transcribe-file.md`
 - [ ] Smaller screenshots - see `clipboard-compression.md`
 - [ ] Keyboard control of the clipboard popup - see `popup-keyboard.md`
 - [ ] Suggested tags, voice commands on clips, context for agents - see `clipboard-ai-voice-mcp.md`

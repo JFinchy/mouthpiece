@@ -786,15 +786,13 @@ build phases.
 - **Speech models after Cohere Nano: what to dig into next** (noted
   2026-12-10, after shipping Nano in 0.6.7; numbers from
   `e2e_audio::cohere_nano_versus_whisper`, synthetic `say` voices only).
-  - **Sounds-like vocabulary correction.** Nano and Apple Speech take no
-    prompt, so the vocabulary list, Jargon deck and project names never
-    reach them. Nano misspells unknown names the same way every time
-    ("Laura" for LoRA, "Quinn"/"Quen" for Qwen, "Versal" for Vercel,
-    "Superbase", "Tan Stack", "Tori" for Tauri, "Vector" for pgvector), so
-    a pipeline pass that matches words against the user's vocabulary by
-    sound (phonetic key plus edit distance, whole words, never a common
-    English word) could recover most of them, for every engine. Main risk
-    is false corrections; needs a measured precision bar before shipping.
+  - **Sounds-like vocabulary correction: shipped, partly.**
+    `src-tauri/src/sounds_like.rs` fixes vocabulary terms that came out
+    spaced, cased or slightly misspelled. It never rewrites a dictionary
+    word, so "Versal" (Vercel), "Laura" (LoRA), "Vector" (pgvector), "Tori"
+    (Tauri) and "Quinn" (Qwen) still get through. Catching those needs
+    context (the words around them), or explicit replacements as now. Jargon
+    deck and project names are not fed to the pass yet.
   - **Real-microphone accuracy.** Every comparison so far used macOS
     `say` voices: clean audio, no fillers, two accents. Re-run Whisper
     Base/Small, Nano, Apple and Cohere's full 2B model on real recordings

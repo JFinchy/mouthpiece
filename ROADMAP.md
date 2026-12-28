@@ -5,7 +5,8 @@ built, `PRODUCT_SPEC.md` for the product vision, and `BACKLOG.md` for full
 detail behind each item here (known issues, research findings, effort
 estimates). Shipped work moves out of this file into `FEATURES.md` instead
 of lingering here struck through — this file is meant to answer "what's
-left," not "what's the history."
+left," not "what's the history." How we compare with other dictation apps is in
+`docs/competitors.md`.
 
 ## In progress — always-on foundation (agreed 2026-10-05)
 

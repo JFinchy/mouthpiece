@@ -8,14 +8,17 @@ built yet.
 ## Core dictation loop
 
 - **Push-to-talk global hotkey**, configurable from Settings, persists
-  across restarts. Uses Carbon's `RegisterEventHotKey` so it works without
+  across restarts. Holding it for half a second or more records until you let
+  go; a tap records until the next press (Settings → Dictation turns holding
+  off). Uses Carbon's `RegisterEventHotKey` so it works without
   Accessibility permission — only pasting the result needs that.
 - **Double-tap Fn to start/stop recording** — an opt-in alternative to the
   hotkey above, matching macOS's own "press Fn twice" dictation gesture.
   Off by default (needs macOS's Input Monitoring permission, a separate
   grant from Accessibility); runs alongside the hotkey rather than
   replacing it.
-- **Local speech-to-text** via whisper.cpp with Metal acceleration.
+- **Local speech-to-text** with Metal acceleration. Cohere Nano is the default
+  for new installs; an install already using Whisper keeps it.
   Tiny/Base/Small (English) models selectable and downloadable from
   Settings, with per-model download progress.
 - **Apple Speech** (2026-12-09): on macOS 26 and later, macOS's own
@@ -127,6 +130,15 @@ built yet.
   `mod.rs`) and ordinary prose are left as spoken. Off for Casual modes
   and literal shell commands. Settings, Vocabulary has the toggle and the
   detected project.
+- **Keep my clipboard** (opt-in) — whatever you had copied, text, files or
+  images, is back 1.5 s after a dictation pastes, unless you copied something
+  else meanwhile. Passwords and other devices' copies aren't restored.
+- **Vocabulary spelled right without a prompt** — "Tan Stack" becomes
+  TanStack and "Superbase" becomes Supabase when the term is in your
+  vocabulary. Ordinary words are never rewritten, so "Versal" for Vercel
+  still needs a replacement rule.
+- **Transcribe a file** — Settings → Meetings turns an audio or video file
+  into a transcript split by speaker, like a meeting.
 - **Deliver as paste or copy-only** — the transcript is copied to the
   clipboard and a simulated Cmd+V pastes it at the active cursor by
   default; a "copy only" toggle skips the simulated keystroke entirely

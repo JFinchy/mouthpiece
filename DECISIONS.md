@@ -2,3 +2,8 @@
 
 | Date | Decision | Rationale | Rejected Alternatives |
 | :--- | :--- | :--- | :--- |
+| 2026-12-28 | Cohere Nano is the default speech model for new installs; installs already on Whisper keep it | About half Whisper Base's errors and faster in our tests (synthetic voices only; a real-microphone pass is still pending) | Keep Base (57 MB against 528 MB); add Parakeet |
+| 2026-12-28 | Vocabulary correction after transcription never rewrites a word in the system dictionary | A wrong rewrite is worse than a missed one; real-word mishearings use explicit replacements | Handy's Levenshtein plus Soundex threshold, which can rewrite real words |
+| 2026-12-28 | "Keep my clipboard" is off by default and restores after a fixed 1.5 s | On changes what ⌘V gives after a dictation; a read receipt is still beta in Handy | Restore by default; lazy clipboard provider with read receipts |
+| 2026-12-28 | Holding the hotkey is on by default | A tap behaves as before, and the docs already said "hold" | Opt-in |
+| 2026-12-28 | Imported audio files go through the meeting pipeline | Speaker labels, progress, saved transcripts and crash safety already exist | A separate plain transcription path |
