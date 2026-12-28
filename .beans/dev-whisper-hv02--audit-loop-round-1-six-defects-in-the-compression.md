@@ -1,11 +1,11 @@
 ---
 # dev-whisper-hv02
-title: 'Audit loop round 1: six defects in the compression branch'
+title: 'Audit loop: eight defects in the compression branch'
 status: completed
 type: bug
 priority: normal
 created_at: 2026-12-28T23:38:34Z
-updated_at: 2026-12-28T23:42:32Z
+updated_at: 2026-12-28T23:43:04Z
 ---
 
 Branch clipboard-compression. Three read-only reviewers over the diff against origin/main at 336400d; clipboard/paste slice had none.
