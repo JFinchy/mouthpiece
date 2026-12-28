@@ -768,9 +768,15 @@ pub fn run() {
             });
 
             std::thread::spawn(sounds_like::warm);
-            let model_id = models::startup_model_id(saved_config.active_model.as_deref(), |id| {
-                models::resolve_model_path(app.handle(), id).is_some()
+            let mut model_id = String::new();
+            let pinned = config::update(app.handle(), |cfg| {
+                model_id = models::pin_startup_model(cfg, |id| {
+                    models::resolve_model_path(app.handle(), id).is_some()
+                });
             });
+            if let Err(err) = pinned {
+                applog!("models: couldn't save the startup model: {err}");
+            }
             let model_path = models::resolve_model_path(app.handle(), &model_id)
                 .or_else(|| models::model_path(app.handle(), &model_id).ok())
                 .unwrap_or_default();
@@ -797,6 +803,7 @@ pub fn run() {
             app.manage(ambient::AmbientState::new());
             app.manage(cli_server::CliState::default());
             jargon::init(app.handle());
+            meeting::clear_unfinished_imports(app.handle());
             cli_server::start(app.handle());
             if saved_config.ambient_enabled {
                 if let Err(err) = ambient::start(app.handle()) {

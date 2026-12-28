@@ -150,7 +150,7 @@ impl<'a> Word<'a> {
     }
 }
 
-fn matching<'t>(window: &[Word], terms: &'t [Term]) -> Option<&'t str> {
+fn matching<'t>(window: &[Word], terms: &'t [Term], keep_case: bool) -> Option<&'t str> {
     let joined: String = window.iter().map(|w| key(w.core)).collect();
     // Punctuation between words means they weren't one name.
     let split_by_punctuation = window
@@ -179,7 +179,10 @@ fn matching<'t>(window: &[Word], terms: &'t [Term]) -> Option<&'t str> {
         };
         // A lowercase name keeps the capital it got for starting a sentence.
         let sentence_start = window.len() == 1 && window[0].core == capitalized(term.written);
-        return (safe && !sentence_start).then_some(term.written);
+        // In a terminal `cd api` must not become `cd API`.
+        let only_case =
+            keep_case && window.len() == 1 && window[0].core.eq_ignore_ascii_case(term.written);
+        return (safe && !sentence_start && !only_case).then_some(term.written);
     }
 
     // Nearly the same letters, sounding the same.
@@ -204,11 +207,17 @@ fn matching<'t>(window: &[Word], terms: &'t [Term]) -> Option<&'t str> {
     (!ambiguous && !window.iter().any(|w| is_english(&key(w.core)))).then_some(term.written)
 }
 
-/// `text` with near-misses of `vocabulary` rewritten.
-pub fn apply(text: &str, vocabulary: &[String]) -> String {
+/// `text` with near-misses of `vocabulary` rewritten. With `keep_case`, a
+/// word is never changed in its capitals alone.
+pub fn apply(text: &str, vocabulary: &[String], keep_case: bool) -> String {
     let terms: Vec<Term> = vocabulary
         .iter()
         .map(|term| term.trim())
+        // `.env` would be matched against "env" and written back as `..env`,
+        // since the punctuation around a heard word is kept.
+        .filter(|term| {
+            term.starts_with(char::is_alphanumeric) && term.ends_with(char::is_alphanumeric)
+        })
         .map(|term| {
             let key = key(term);
             Term {
@@ -226,12 +235,12 @@ pub fn apply(text: &str, vocabulary: &[String]) -> String {
 
     // A line at a time, so a name is never joined across a break.
     text.split('\n')
-        .map(|line| apply_line(line, &terms))
+        .map(|line| apply_line(line, &terms, keep_case))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn apply_line(text: &str, terms: &[Term]) -> String {
+fn apply_line(text: &str, terms: &[Term], keep_case: bool) -> String {
     // Split on single spaces, so spacing survives.
     let tokens: Vec<&str> = text.split(' ').collect();
     let words: Vec<Word> = tokens.iter().map(|t| Word::new(t)).collect();
@@ -240,7 +249,7 @@ fn apply_line(text: &str, terms: &[Term]) -> String {
     while i < words.len() {
         let found = (1..=MAX_WORDS.min(words.len() - i))
             .rev()
-            .find_map(|n| matching(&words[i..i + n], terms).map(|term| (n, term)));
+            .find_map(|n| matching(&words[i..i + n], terms, keep_case).map(|term| (n, term)));
         match found {
             Some((n, term)) => {
                 out.push(format!("{}{term}{}", words[i].lead, words[i + n - 1].trail));
@@ -278,7 +287,7 @@ mod tests {
             "Postgres",
         ]
         .map(String::from);
-        apply(text, &vocabulary)
+        apply(text, &vocabulary, false)
     }
 
     #[test]
@@ -318,9 +327,22 @@ mod tests {
     }
 
     #[test]
+    fn terms_that_start_or_end_with_punctuation_are_left_alone() {
+        let vocabulary = [".env".to_string(), ".gitignore".to_string()];
+        for sentence in [
+            "cat .env",
+            "open the .gitignore file",
+            "add it to .env, then restart",
+            "run env | grep PATH",
+        ] {
+            assert_eq!(apply(sentence, &vocabulary, false), sentence);
+        }
+    }
+
+    #[test]
     fn line_breaks_survive_and_no_vocabulary_changes_nothing() {
         assert_eq!(fixed("json\nand json"), "JSON\nand JSON");
         assert_eq!(fixed("1. json\n2.  macos"), "1. JSON\n2.  macOS");
-        assert_eq!(apply("json", &[]), "json");
+        assert_eq!(apply("json", &[], false), "json");
     }
 }

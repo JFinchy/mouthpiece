@@ -288,7 +288,8 @@ pub fn format_in_project(
     let text = crate::corrections::apply_replacements(&text, &cfg.replacements);
     // Vocabulary terms that came out spaced or spelled a little differently
     // (see `sounds_like.rs`).
-    let text = crate::sounds_like::apply(&text, &cfg.vocabulary);
+    let in_terminal = settings.mode == crate::modes::Behavior::Cli;
+    let text = crate::sounds_like::apply(&text, &cfg.vocabulary, in_terminal);
     // Then the repo's team replacements (`.mouthpiece.json`), if the user
     // allowed that file: personal ones went first, so they win.
     let text = match project.map(|p| p.trusted_replacements(&cfg.trusted_repo_configs)) {

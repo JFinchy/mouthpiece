@@ -136,9 +136,11 @@ built yet.
 - **Vocabulary spelled right without a prompt** — "Tan Stack" becomes
   TanStack and "Superbase" becomes Supabase when the term is in your
   vocabulary. Ordinary words are never rewritten, so "Versal" for Vercel
-  still needs a replacement rule.
+  still needs a replacement rule. In a terminal a word's capitals are left as
+  heard, so `cd api` stays lowercase.
 - **Transcribe a file** — Settings → Meetings turns an audio or video file
-  into a transcript split by speaker, like a meeting.
+  into a transcript split by speaker, like a meeting. Up to 2.5 hours, the
+  same limit as a live meeting.
 - **Deliver as paste or copy-only** — the transcript is copied to the
   clipboard and a simulated Cmd+V pastes it at the active cursor by
   default; a "copy only" toggle skips the simulated keystroke entirely

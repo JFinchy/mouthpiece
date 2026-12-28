@@ -30,6 +30,8 @@ const PASTE_EDITS = [
 export type Scenario = {
   readiness?: { id: string; level: "ok" | "warn" | "error"; title: string; detail: string; fix: string | null }[];
   devices?: string[];
+  /// The speech model in use, downloaded or not. Base by default.
+  activeModel?: string;
   deviceStatus?: Json;
   /// How long `set_input_device` takes to report the new mic, like a real
   /// device switch (seconds for an iPhone mic). 0 (the default) is instant.
@@ -258,7 +260,7 @@ function initialState(scenario: Scenario) {
       { id: "small.en", label: "Small (English) — more accurate, slower", size_mb: 190, downloaded: false, active: false },
       { id: "cohere-nano", label: "Cohere Nano (English) — most accurate, fast", size_mb: 528, downloaded: false, active: false, system: false },
       { id: "apple", label: "Apple Speech — built into macOS, fastest", size_mb: 0, downloaded: false, active: false, system: true },
-    ],
+    ].map((m) => (scenario.activeModel ? { ...m, active: m.id === scenario.activeModel } : m)),
     history: [
       { timestamp_ms: Date.now() - 60_000, text: "Look at @recording.rs and fix the crash", app_name: "Terminal", mode: "Cli", summary: null },
       { timestamp_ms: Date.now() - 3_600_000, text: "Let's meet at three.", app_name: "Slack", mode: "Casual", summary: null, original_text: "um let's meet at three" },

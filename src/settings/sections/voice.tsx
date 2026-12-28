@@ -138,7 +138,7 @@ export function ModelsSection() {
             <li key={m.id} className="rounded-md bg-base-200 px-3 py-2 text-xs">
               <div className="flex items-center justify-between">
                 <div className="font-medium">{m.label}</div>
-                {m.active ? (
+                {m.active && m.downloaded ? (
                   <span className="badge badge-success badge-sm">Active</span>
                 ) : m.id in progress ? (
                   <span className="w-10 text-right opacity-70">{progress[m.id]}%</span>

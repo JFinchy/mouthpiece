@@ -18,6 +18,16 @@ test.describe("Cohere Nano", () => {
     await expect(row.getByText("Active")).toBeVisible();
   });
 
+  test("on a new install, the default it hasn't downloaded yet can be downloaded", async ({ page }) => {
+    await open(page, "settings", { activeModel: "cohere-nano" });
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Voice", exact: true }).click();
+    const row = page.getByRole("listitem").filter({ hasText: "Cohere Nano (English) — most accurate, fast" });
+    await expect(row.getByText("Active")).toHaveCount(0);
+    await row.getByRole("button", { name: "Download" }).click();
+    expect(await calls(page, "download_model")).toEqual([{ id: "cohere-nano" }]);
+    await expect(row.getByText("Active")).toBeVisible();
+  });
+
   test("can be picked as a mode's model", async ({ page }) => {
     await open(page, "settings");
     await page.locator(".dw-sidebar").getByRole("button", { name: "Modes", exact: true }).click();

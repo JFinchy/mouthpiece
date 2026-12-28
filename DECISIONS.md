@@ -9,3 +9,4 @@
 | 2026-12-28 | Imported audio files go through the meeting pipeline | Speaker labels, progress, saved transcripts and crash safety already exist | A separate plain transcription path |
 | 2026-12-28 | Esc closes a recording outright only if it is under 1.5 s old, or up to 30 s with no speech detected | Nothing worth asking about; anything with words in it still pauses first | Close on a duration rule alone; always pause |
 | 2026-12-28 | Esc still passes through to the front app by default, with a setting to stop that | Keeps current behaviour; the setting covers apps where Esc interrupts something | Consume Esc by default, as dedicated recorders do |
+| 2026-12-28 | In terminal modes, vocabulary correction never changes capitals alone | `cd api` must not become `cd API`; spacing and spelling fixes still apply | Same rule everywhere (breaks commands); no casing fixes at all |

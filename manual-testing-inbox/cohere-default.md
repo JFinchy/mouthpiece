@@ -15,6 +15,9 @@ synthetic voices, so only real speech shows whether Nano is better for you.
 2. Switch to Cohere Nano and dictate the same ten.
 3. Upgrading check: with no model ever chosen and Base downloaded, the app
    should still start on Base.
+4. Fresh install (empty app data): Settings, Voice offers Download for Cohere
+   Nano. Download it, dictate, then download Base as well and restart: Nano is
+   still the one in use.
 
 ## Pass criteria
 
