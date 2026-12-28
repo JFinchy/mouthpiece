@@ -48,6 +48,9 @@ uuid = { version = "1", features = ["v4"] }
 tauri-plugin-dialog = "2"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 ring = "0.17"
+color_quant = "2"
+oxipng = { version = "10", default-features = false, features = ["parallel"] }
+png = "0.18"
 
 [dev-dependencies]
 arboard = "3"
@@ -74,3 +77,11 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = ["
 objc2-foundation = "0.3"
 objc2-local-authentication = { version = "0.3", features = ["LAContext", "block2"] }
 
+
+# Compression is unusably slow unoptimised.
+[profile.dev.package]
+color_quant = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+libdeflate-sys = { opt-level = 3 }
+oxipng = { opt-level = 3 }
+png = { opt-level = 3 }

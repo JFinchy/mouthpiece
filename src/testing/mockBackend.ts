@@ -186,7 +186,7 @@ function initialState(scenario: Scenario) {
     activePocket: 1,
     delimiter: "\n\n",
     pockets: [] as { id: number; name: string; delimiter: string; items: string[] }[],
-    popup: { enabled: true, keep_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
+    popup: { enabled: true, keep_images: false, compress_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
     ocr: {
       max_edge: 2560,
       auto_ocr: false,
@@ -1039,6 +1039,10 @@ export function installMockBackend() {
     },
     use_clipboard_entry: () => {
       if (historyLocked()) throw "History is locked.";
+      return null;
+    },
+    set_compress_images: (args) => {
+      state.popup.compress_images = Boolean(args.enabled);
       return null;
     },
     set_keep_images: (args) => {

@@ -16,6 +16,7 @@ mod clipstore;
 mod cohere;
 mod commit_message;
 mod compare;
+mod compress;
 mod config;
 mod context;
 mod corrections;
@@ -540,6 +541,7 @@ pub fn run() {
             pockets::ocr_clipboard_entry,
             pockets::quick_look_clipboard_entry,
             popup::set_keep_images,
+            popup::set_compress_images,
             popup::stop_voice_command,
             popup::set_ai_tagging,
             popup::set_agent_clipboard,

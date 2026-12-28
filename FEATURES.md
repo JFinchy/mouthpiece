@@ -706,3 +706,4 @@ Found by running real speech through Whisper in the audio e2e suite:
   a new sentence, and a trailing-off "..." becomes a period. Saying
   "ellipsis" or "em dash" still inserts one; `--flags` and hyphenated
   words are left alone.
+- **Smaller screenshots:** an opt-in setting shrinks a copied image and puts the smaller PNG back on the clipboard, usually within half a second. Screenshots drop to 256 colors only when that doesn't visibly change them; otherwise they're repacked losslessly. Copies that also carry text or a link are left alone. Needs Clipboard history.

@@ -235,6 +235,41 @@ public func mpClipboardWriteText(
     }
 }
 
+/// Puts a smaller PNG in place of the picture that was copied, unless the
+/// clipboard has moved on or holds more than that picture (rich text, a link),
+/// which replacing would lose. Returns the new generation, -2 when left alone,
+/// or -1.
+@_cdecl("mp_clipboard_replace_image")
+public func mpClipboardReplaceImage(
+    _ boardName: UnsafePointer<UInt8>?,
+    _ boardNameCount: Int,
+    _ expected: Int,
+    _ bytes: UnsafePointer<UInt8>?,
+    _ count: Int
+) -> Int {
+    autoreleasepool {
+        guard let board = pasteboard(boardName, boardNameCount), let bytes, count > 0 else { return -1 }
+        let pictureTypes: Set<String> = [
+            "public.png", "public.tiff", "Apple PNG pasteboard type", "NeXT TIFF v4.0 pasteboard type",
+            generatedMarker, sourceMarker,
+        ]
+        guard board.changeCount == expected,
+              let items = board.pasteboardItems, items.count == 1,
+              items[0].types.allSatisfy({ pictureTypes.contains($0.rawValue) })
+        else { return -2 }
+        let item = NSPasteboardItem()
+        item.setData(Data(bytes: bytes, count: count), forType: .png)
+        item.setString("", forType: NSPasteboard.PasteboardType(generatedMarker))
+        if let source = items[0].string(forType: NSPasteboard.PasteboardType(sourceMarker)) {
+            item.setString(source, forType: NSPasteboard.PasteboardType(sourceMarker))
+        }
+        guard board.changeCount == expected else { return -2 }
+        board.clearContents()
+        guard board.writeObjects([item]) else { return -1 }
+        return board.changeCount
+    }
+}
+
 /// Extracts actual image data, converted to PNG in memory. A copied file URL
 /// is deliberately refused so Finder's icon isn't mistaken for the file's
 /// contents; the OCR file picker handles that case explicitly.

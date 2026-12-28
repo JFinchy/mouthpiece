@@ -61,6 +61,13 @@ mod ffi {
             source: *const u8,
             source_count: usize,
         ) -> i64;
+        pub fn mp_clipboard_replace_image(
+            board_name: *const u8,
+            board_name_count: usize,
+            expected: i64,
+            bytes: *const u8,
+            count: usize,
+        ) -> i64;
         pub fn mp_clipboard_read_image(
             board_name: *const u8,
             board_name_count: usize,
@@ -434,6 +441,49 @@ pub fn write_media(bytes: Vec<u8>, is_image: bool) -> Result<(), String> {
     write_media_to(None, bytes, is_image).map(|_| ())
 }
 
+/// Swaps the copied picture for `bytes` if nothing else has been copied since
+/// `generation` and it is all the clipboard holds. False when left alone.
+pub fn replace_image(generation: i64, bytes: Vec<u8>) -> Result<bool, String> {
+    replace_image_on(None, generation, bytes)
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+fn replace_image_on(
+    board: Option<String>,
+    generation: i64,
+    bytes: Vec<u8>,
+) -> Result<bool, String> {
+    let track = should_track_generation(true, &board);
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let written = on_native_cancellable(
+        move || {
+            let (pointer, count) = board
+                .as_ref()
+                .map_or((std::ptr::null(), 0), |name| (name.as_ptr(), name.len()));
+            // SAFETY: the slices outlive this synchronous call.
+            let written = unsafe {
+                ffi::mp_clipboard_replace_image(
+                    pointer,
+                    count,
+                    generation,
+                    bytes.as_ptr(),
+                    bytes.len(),
+                )
+            };
+            if track && written >= 0 {
+                remember_generation(written);
+            }
+            written
+        },
+        Some(cancel),
+    )?;
+    match written {
+        -2 => Ok(false),
+        w if w < 0 => Err("The native clipboard write failed.".to_string()),
+        _ => Ok(true),
+    }
+}
+
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 fn write_media_to(board: Option<String>, bytes: Vec<u8>, is_image: bool) -> Result<i64, String> {
     let track = should_track_generation(true, &board);
@@ -623,6 +673,26 @@ mod tests {
         let concealed = snapshot_for(Some(concealed_board), true, false).unwrap();
         assert_eq!(concealed.status, SnapshotStatus::Excluded);
         assert_eq!(concealed.text, None);
+    }
+
+    #[test]
+    fn a_picture_is_replaced_only_while_it_is_all_that_was_copied() {
+        let board = Some(board_name("replace"));
+        let png = |data: &str| {
+            base64::Engine::decode(&base64::engine::general_purpose::STANDARD, data).unwrap()
+        };
+        // Two different 1x1 PNGs.
+        let original = png("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWQNWwAAAABJRU5ErkJggg==");
+        let small = png("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+        let copied = write_media_to(board.clone(), original, true).unwrap();
+        let replace = |generation| replace_image_on(board.clone(), generation, small.clone());
+        assert!(!replace(copied - 1).unwrap());
+        assert!(replace(copied).unwrap());
+        assert_eq!(read_image_for(board.clone()).unwrap(), small);
+
+        let text =
+            write_text_with_options(board.clone(), "words".into(), false, false, None).unwrap();
+        assert!(!replace(text).unwrap());
     }
 
     #[test]

@@ -238,6 +238,9 @@ pub struct AppConfig {
     /// checked for secrets.
     #[serde(default)]
     pub keep_images: bool,
+    /// Shrink copied pictures and put the smaller one back on the clipboard.
+    #[serde(default)]
+    pub compress_images: bool,
     /// Ask the local model to suggest tags for new clips.
     #[serde(default)]
     pub ai_tagging: bool,
@@ -348,6 +351,7 @@ impl Default for AppConfig {
             clipboard_retention_days: crate::pockets::default_retention_days(),
             pocket_shortcut: None,
             keep_images: false,
+            compress_images: false,
             ai_tagging: false,
             agent_clipboard: false,
             popup_enabled: true,

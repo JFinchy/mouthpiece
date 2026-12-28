@@ -7,7 +7,7 @@ use crate::config::ShortcutConfig;
 use crate::ocr::{Lane, MAX_EDGE_RANGE};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, SyncSender};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -311,7 +311,7 @@ struct Copied {
 /// image now, while it is still on the clipboard, and queues the OCR.
 pub fn clipboard_image_changed(app: &AppHandle, generation: i64, epoch: u64) {
     let cfg = crate::config::load(app);
-    if !cfg.auto_ocr && !cfg.keep_images {
+    if !cfg.auto_ocr && !cfg.keep_images && !cfg.compress_images {
         return;
     }
     // No image, a copied file, or a private value: nothing to read.
@@ -322,9 +322,62 @@ pub fn clipboard_image_changed(app: &AppHandle, generation: i64, epoch: u64) {
     if crate::pasteboard::change_count() != Ok(generation) {
         return;
     }
-    if queue(app).try_send(Copied { image, epoch }).is_err() {
+    let mut copied = Copied { image, epoch };
+    if cfg.compress_images {
+        // Its own thread: a picture being read mustn't hold up the next one.
+        match compressor(app).try_send((copied, generation)) {
+            Ok(()) => return,
+            Err(TrySendError::Full(back) | TrySendError::Disconnected(back)) => copied = back.0,
+        }
+    }
+    pass_on(app, copied);
+}
+
+/// Hands a copied picture to history and OCR, if either wants it.
+fn pass_on(app: &AppHandle, copied: Copied) {
+    let cfg = crate::config::load(app);
+    if (cfg.auto_ocr || cfg.keep_images) && queue(app).try_send(copied).is_err() {
         crate::applog!("auto-ocr: busy, skipped an image");
     }
+}
+
+fn compressor(app: &AppHandle) -> &'static SyncSender<(Copied, i64)> {
+    static QUEUE: OnceLock<SyncSender<(Copied, i64)>> = OnceLock::new();
+    let app = app.clone();
+    QUEUE.get_or_init(move || {
+        let (tx, rx) = sync_channel::<(Copied, i64)>(AUTO_QUEUE);
+        std::thread::spawn(move || {
+            while let Ok((mut copied, generation)) = rx.recv() {
+                if crate::pockets::epoch(&app) != copied.epoch {
+                    continue;
+                }
+                let started = std::time::Instant::now();
+                if let Some(small) = crate::compress::png(&copied.image) {
+                    // Switched off while this one was being compressed.
+                    if crate::config::load(&app).compress_images {
+                        let before = copied.image.len();
+                        match crate::pasteboard::replace_image(generation, small.clone()) {
+                            Ok(replaced) => crate::applog!(
+                                "compress: {} KB to {} KB in {} ms, clipboard {}",
+                                before / 1024,
+                                small.len() / 1024,
+                                started.elapsed().as_millis(),
+                                if replaced {
+                                    "replaced"
+                                } else {
+                                    "left as it was"
+                                },
+                            ),
+                            Err(err) => crate::applog!("compress: {err}"),
+                        }
+                        copied.image = small;
+                    }
+                }
+                pass_on(&app, copied);
+            }
+        });
+        tx
+    })
 }
 
 fn queue(app: &AppHandle) -> &'static SyncSender<Copied> {

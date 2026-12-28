@@ -41,4 +41,5 @@ long to pack.
   (`pHYs`). The quantized PNG must copy both, or colours and paste size change.
   Alpha (window shadows) must survive too; the test ran on opaque RGB only.
 - Times are from a standalone release build on this Mac, one run each.
-- Lossless preset 0 (the photo fallback) was not timed.
+- The photo fallback (lossless, preset 0) takes 955 ms in a release build and saves 22%.
+- A `tauri dev` build takes 4 to 5 seconds, because the app crate is unoptimised.
