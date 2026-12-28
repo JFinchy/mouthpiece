@@ -5,7 +5,7 @@ status: in-progress
 type: feature
 priority: normal
 created_at: 2026-12-28T18:03:42Z
-updated_at: 2026-12-28T19:41:36Z
+updated_at: 2026-12-28T23:35:07Z
 ---
 
 Assessment of https://github.com/f/textream (MIT, Swift), 2026-12-28. Draft: not agreed yet. Run grill-me and log the choice in DECISIONS.md before slicing.
@@ -33,3 +33,10 @@ New prompter.rs + PrompterView.tsx; audio.rs sinks, capture.rs state, lib.rs, Ap
 Built on branch `prompter` (worktree ../dev-whisper-prompter), uncommitted. Audio test (synthetic voice, Base model): 16/16 clean runs, each sentence reached within 0.8 s of ending. Playwright: 190 pass, 1 widget test failed under load and passed 3/3 alone. Rust: 704/704 passed earlier; later runs under load average 40-60 failed 3 timing tests in untouched files (names, meeting, secrets; the first two pass alone).
 Dead ends: unbounded Whisper retries stalled a pass 11.6 s; short audio_ctx loops; an aligner that bridged long gaps jumped a sentence ahead on 'you're'.
 Open: manual pass (manual-testing-inbox/prompter.md). The app itself has not been launched.
+
+## Audit loop 2026-12-28
+Converged after 2 rounds (round 1: 0 P0, 4 P1, fixed in 532d2a8; round 2: clean).
+Root causes: a key panel receives synthesized keystrokes (release it via paste::set_before_typing); recover() must require uniqueness across the whole script because the rolling window re-hears read words; page_position clamping rewound on the last page; an absolute controls bar covered in-flow error text.
+Gate: build, 709 Rust tests, 191 Playwright, 4 audio runs all pass.
+Unverified: that orderOut + orderFrontRegardless hands the keyboard back on a real Mac (manual step 6).
+Below the bar, not changed: forwarded Esc after cancelling a dictation closes a focused prompter; a recognition failure on every pass is only logged.
