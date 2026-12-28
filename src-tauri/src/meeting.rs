@@ -941,14 +941,26 @@ fn transcribe_file(app: &AppHandle, id: &str) -> Result<MeetingSummary, String> 
         mut mic,
         system: sys_opt,
     } = load_recording_channels(&wav)?;
+    // A picked file has a title of its own, and its own number of voices.
+    let title_path = dir.join(format!("{id}.title"));
+    let imported = title_path.exists();
     let duration = mic.len() as f32 / WHISPER_SAMPLE_RATE as f32;
     if duration < MIN_SECONDS {
         let _ = std::fs::remove_file(&wav);
         let _ = std::fs::remove_file(&obs_path);
-        return Err("The meeting was too short to transcribe.".into());
+        let _ = std::fs::remove_file(&title_path);
+        return Err(if imported {
+            "That file is too short to transcribe.".into()
+        } else {
+            "The meeting was too short to transcribe.".into()
+        });
     }
 
-    let speakers = crate::config::load(app).meeting_speakers;
+    let speakers = if imported {
+        0
+    } else {
+        crate::config::load(app).meeting_speakers
+    };
     let models = DiarizationModels {
         segmentation: resource_path(app, SEGMENTATION_MODEL)?,
         embedding: crate::voice_isolation::resolve_model_path(app)?,
@@ -1035,7 +1047,12 @@ fn transcribe_file(app: &AppHandle, id: &str) -> Result<MeetingSummary, String> 
         if crate::audio::is_dead_air(&mic) && sys_dead {
             let _ = std::fs::remove_file(&wav);
             let _ = std::fs::remove_file(&obs_path);
-            return Err("The meeting recording was silent. Check the microphone.".into());
+            let _ = std::fs::remove_file(&title_path);
+            return Err(if imported {
+                "That file is silent.".into()
+            } else {
+                "The meeting recording was silent. Check the microphone.".into()
+            });
         }
         return Err("No speech was found in the meeting recording.".into());
     }
@@ -1087,7 +1104,7 @@ fn transcribe_file(app: &AppHandle, id: &str) -> Result<MeetingSummary, String> 
     write_private(&dir.join(format!("{id}.md")), &markdown)?;
     let _ = std::fs::remove_file(&wav);
     let _ = std::fs::remove_file(&obs_path);
-    let _ = std::fs::remove_file(dir.join(format!("{id}.title")));
+    let _ = std::fs::remove_file(&title_path);
     Ok(MeetingSummary {
         id: id.to_string(),
         title,

@@ -8,7 +8,7 @@ test.describe("Cohere Nano", () => {
     await page.locator(".dw-sidebar").getByRole("button", { name: "Voice", exact: true }).click();
     const row = page.getByRole("listitem").filter({ hasText: "Cohere Nano (English) — most accurate, fast" });
     await expect(row).toContainText("528MB");
-    await expect(row).toContainText("it ignores your vocabulary list");
+    await expect(row).toContainText("only near-spellings are corrected afterwards");
     await expect(row).not.toContainText("Managed by macOS");
 
     await row.getByRole("button", { name: "Download" }).click();

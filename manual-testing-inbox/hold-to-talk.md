@@ -10,7 +10,7 @@ Release events come from macOS's global hotkey, which no test can press.
 ## Steps
 
 1. Tap the hotkey, talk, tap again.
-2. Hold the hotkey, talk, let go.
+2. Hold the hotkey, talk, let go. Do it again, letting go of ⌘ before the letter.
 3. Hold it, press Esc while still holding, let go.
 4. Turn the setting off in Settings, Dictation, and hold again.
 

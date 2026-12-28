@@ -750,6 +750,10 @@ mod tests {
         assert!(!put_back_on(board.clone(), dictated).unwrap());
         assert_eq!(text().as_deref(), Some("copied since"));
 
+        // Our own writes, a shrunk screenshot among them, count as yours.
+        write_text_with_options(board.clone(), "shrunk".into(), true, false, None).unwrap();
+        assert!(hold_on(board.clone()).unwrap());
+
         write("hunter2", true);
         assert!(!hold_on(board.clone()).unwrap());
     }
