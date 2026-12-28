@@ -61,10 +61,18 @@ pub fn request_dictation(app: &AppHandle, request: Request) {
 /// Like `request_dictation`, and says whether this request is the one that
 /// started a dictation (not one the user started a moment earlier).
 pub fn request_dictation_started(app: &AppHandle, request: Request) -> bool {
+    request_dictation_session(app, request).is_some()
+}
+
+/// The session of the dictation this request started, if it started one.
+pub fn request_dictation_session(app: &AppHandle, request: Request) -> Option<u64> {
     let state = app.state::<RecordingState>();
     let _op = state.capture_op.lock().unwrap();
     let transition = state.capture.request(request);
-    let started = matches!(transition, Transition::StartedDictation { .. });
+    let started = match transition {
+        Transition::StartedDictation { session } => Some(session),
+        _ => None,
+    };
     match transition {
         Transition::StartedDictation { session } => start_dictation(app, &state, session),
         Transition::StoppedDictation { .. } => stop_dictation(app, &state),
@@ -1488,6 +1496,16 @@ pub fn set_next_mode_override(mode_name: Option<String>, state: tauri::State<Rec
 #[tauri::command]
 pub fn get_next_mode_override(state: tauri::State<RecordingState>) -> Option<String> {
     state.mode_override.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn get_hold_to_talk(app: AppHandle) -> bool {
+    crate::config::load(&app).hold_to_talk
+}
+
+#[tauri::command]
+pub fn set_hold_to_talk(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.hold_to_talk = enabled).map(|_| ())
 }
 
 #[tauri::command]

@@ -176,6 +176,10 @@ pub struct AppConfig {
     /// just working out of the box like the other punctuation commands.
     #[serde(default)]
     pub press_enter_enabled: bool,
+    /// Releasing the hotkey after holding it ends the recording; a tap still
+    /// starts one that runs until the next press.
+    #[serde(default = "default_true")]
+    pub hold_to_talk: bool,
     /// Skip LLM refinement when the transcript is already clean (see
     /// `pipeline::refinement_needed`). Refinement costs seconds per
     /// dictation and mostly returned the text unchanged. On by default.
@@ -337,6 +341,7 @@ impl Default for AppConfig {
             webhook_url: None,
             theme: crate::theme::Theme::default(),
             press_enter_enabled: false,
+            hold_to_talk: true,
             llm_only_when_needed: true,
             ambient_enabled: false,
             snippets: crate::snippets::default_snippets(),

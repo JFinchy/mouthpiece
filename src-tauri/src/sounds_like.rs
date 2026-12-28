@@ -144,7 +144,7 @@ fn matching<'t>(window: &[Word], terms: &'t [Term]) -> Option<&'t str> {
     let split_by_punctuation = window
         .windows(2)
         .any(|pair| !pair[0].trail.is_empty() || !pair[1].lead.is_empty());
-    // "Camel case …" and the like are commands (`corrections.rs`), not names.
+    // "Camel case …" and the like are commands (`syntax.rs`), not names.
     let casing_command =
         window.len() > 1 && window[window.len() - 1].core.eq_ignore_ascii_case("case");
     if split_by_punctuation || casing_command || !window.iter().all(Word::is_plain) {
