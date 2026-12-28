@@ -669,6 +669,8 @@ pub fn run() {
             agents::get_agent_reply_shortcut,
             agents::get_agent_reply_shortcut_error,
             agents::set_agent_reply_shortcut,
+            discard::get_esc_passes_through,
+            discard::set_esc_passes_through,
             discard::pause_dictation,
             discard::resume_dictation,
             discard::delete_dictation,
@@ -765,6 +767,7 @@ pub fn run() {
                 let _ = status_app.emit("audio-device-status", status);
             });
 
+            std::thread::spawn(sounds_like::warm);
             let model_id = models::startup_model_id(saved_config.active_model.as_deref(), |id| {
                 models::resolve_model_path(app.handle(), id).is_some()
             });

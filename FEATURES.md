@@ -416,9 +416,11 @@ built yet.
   was said, Esc again deletes it, Resume keeps recording. Detailed and
   Live caption spell the keys out; Pill and Notch use icons with the keys
   in their tooltips; Minimal's dot turns amber and clicking it transcribes.
-  Esc is a global hotkey only while recording (not while transcribing),
-  and every press is passed on to the app in front, so Mouthpiece never
-  takes Esc away from another app. Not registered at all if the dictation
+  A recording with nothing to lose closes on the first Esc instead: one
+  under 1.5 s old, or up to 30 s with nobody speaking. Esc is a global
+  hotkey only while recording (not while transcribing). Each press is passed
+  on to the app in front unless "Pass Esc on" is off (Settings → Dictation).
+  Not registered at all if the dictation
   hotkey itself uses Esc. The widget's ✕ while transcribing or refining
   cancels the paste and copies the text to the clipboard instead
   (`discard.rs`).

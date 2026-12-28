@@ -167,7 +167,11 @@ fn discard_dictation(app: &AppHandle, state: &RecordingState) {
         Ok(path) => {
             crate::applog!("recording: deleted");
             crate::sounds::play(app, crate::sounds::Cue::Stop);
-            let _ = app.emit("dictation-discarded", "recording");
+            let empty = app
+                .state::<crate::discard::DiscardState>()
+                .take_closing_empty();
+            let why = if empty { "empty" } else { "recording" };
+            let _ = app.emit("dictation-discarded", why);
             if let Err(err) = std::fs::remove_file(&path) {
                 crate::applog!("recording: could not delete {}: {err}", path.display());
             }

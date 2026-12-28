@@ -184,6 +184,9 @@ pub struct AppConfig {
     /// default: on, the dictated text is no longer there to paste again.
     #[serde(default)]
     pub keep_clipboard: bool,
+    /// Whether an Esc that acts on a dictation also reaches the app in front.
+    #[serde(default = "default_true")]
+    pub esc_passes_through: bool,
     /// Skip LLM refinement when the transcript is already clean (see
     /// `pipeline::refinement_needed`). Refinement costs seconds per
     /// dictation and mostly returned the text unchanged. On by default.
@@ -347,6 +350,7 @@ impl Default for AppConfig {
             press_enter_enabled: false,
             hold_to_talk: true,
             keep_clipboard: false,
+            esc_passes_through: true,
             llm_only_when_needed: true,
             ambient_enabled: false,
             snippets: crate::snippets::default_snippets(),

@@ -24,15 +24,24 @@ const EDGES: &[char] = &[
     ',', '.', ';', ':', '!', '?', '"', '\'', '(', ')', '[', ']', '“', '”', '‘', '’',
 ];
 
-fn dictionary() -> &'static HashSet<String> {
-    static WORDS: OnceLock<HashSet<String>> = OnceLock::new();
+fn dictionary() -> &'static HashSet<&'static str> {
+    static WORDS: OnceLock<HashSet<&str>> = OnceLock::new();
     WORDS.get_or_init(|| {
-        WORD_LISTS
+        let all: String = WORD_LISTS
             .iter()
             .filter_map(|path| std::fs::read_to_string(path).ok())
-            .flat_map(|list| list.lines().map(str::to_lowercase).collect::<Vec<_>>())
+            .collect();
+        // Kept for the life of the app: one buffer, not a string per word.
+        Box::leak(all.to_lowercase().into_boxed_str())
+            .lines()
             .collect()
     })
+}
+
+/// Reads the word lists ahead of time, so the first dictation doesn't wait
+/// for them.
+pub fn warm() {
+    dictionary();
 }
 
 /// Whether `word` (lowercase) is English. The lists have no plurals or verb
@@ -45,10 +54,12 @@ fn is_english(word: &str) -> bool {
     ["s", "es", "d", "ed", "ing", "er", "ly", "'s"]
         .iter()
         .filter_map(|ending| word.strip_suffix(ending))
-        .any(|stem| stem.len() > 2 && (words.contains(stem) || words.contains(&format!("{stem}e"))))
+        .any(|stem| {
+            stem.len() > 2 && (words.contains(stem) || words.contains(format!("{stem}e").as_str()))
+        })
         || word
             .strip_suffix("ies")
-            .is_some_and(|stem| words.contains(&format!("{stem}y")))
+            .is_some_and(|stem| words.contains(format!("{stem}y").as_str()))
 }
 
 /// Roughly how a word sounds: its consonants, after spellings that sound
@@ -112,6 +123,7 @@ fn key(text: &str) -> String {
 struct Term<'a> {
     written: &'a str,
     key: String,
+    sound: String,
 }
 
 /// A word of the transcript, split from the punctuation around it.
@@ -150,19 +162,20 @@ fn matching<'t>(window: &[Word], terms: &'t [Term]) -> Option<&'t str> {
     if split_by_punctuation || casing_command || !window.iter().all(Word::is_plain) {
         return None;
     }
-    let all_capitalized = window
-        .iter()
-        .all(|w| w.core.starts_with(char::is_uppercase));
-    let all_english = window.iter().all(|w| is_english(&w.core.to_lowercase()));
+    let all_capitalized = || {
+        window
+            .iter()
+            .all(|w| w.core.starts_with(char::is_uppercase))
+    };
 
     // The same letters, spaced or capitalized differently.
     if let Some(term) = terms.iter().find(|t| t.key == joined) {
         let safe = if window.len() == 1 {
             // Only the term itself can be a word here; "macos" is no plural.
-            !dictionary().contains(&joined)
+            !dictionary().contains(joined.as_str())
         } else {
             // "Tan Stack" reads as a name; "use state" is a sentence.
-            !all_english || all_capitalized
+            all_capitalized() || !window.iter().all(|w| is_english(&w.core.to_lowercase()))
         };
         // A lowercase name keeps the capital it got for starting a sentence.
         let sentence_start = window.len() == 1 && window[0].core == capitalized(term.written);
@@ -171,39 +184,43 @@ fn matching<'t>(window: &[Word], terms: &'t [Term]) -> Option<&'t str> {
 
     // Nearly the same letters, sounding the same.
     let long_enough = joined.len() >= MIN_SOUNDS_LIKE;
-    let looks_like_a_name = window.len() == 1 || (window.len() == 2 && all_capitalized);
-    if !long_enough || !looks_like_a_name || window.iter().any(|w| is_english(&key(w.core))) {
+    let looks_like_a_name = window.len() == 1 || (window.len() == 2 && all_capitalized());
+    if !long_enough || !looks_like_a_name {
         return None;
     }
     let heard = sound(&joined);
+    if heard.len() < 3 {
+        return None;
+    }
     let mut close = terms.iter().filter(|t| {
         t.key.len() >= MIN_SOUNDS_LIKE
+            && t.sound == heard
             && joined.strip_suffix('s') != Some(t.key.as_str())
-            && heard.len() >= 3
-            && sound(&t.key) == heard
             && distance(&joined, &t.key) <= 2
     });
     let term = close.next()?;
     // Two terms that sound like this: no telling which was meant.
-    close.next().is_none().then_some(term.written)
+    let ambiguous = close.next().is_some();
+    (!ambiguous && !window.iter().any(|w| is_english(&key(w.core)))).then_some(term.written)
 }
 
 /// `text` with near-misses of `vocabulary` rewritten.
 pub fn apply(text: &str, vocabulary: &[String]) -> String {
-    if dictionary().is_empty() {
-        return text.to_string();
-    }
     let terms: Vec<Term> = vocabulary
         .iter()
         .map(|term| term.trim())
-        .map(|term| Term {
-            written: term,
-            key: key(term),
+        .map(|term| {
+            let key = key(term);
+            Term {
+                written: term,
+                sound: sound(&key),
+                key,
+            }
         })
         // Very short terms collide with ordinary letters.
         .filter(|term| term.key.len() >= 3)
         .collect();
-    if terms.is_empty() {
+    if terms.is_empty() || dictionary().is_empty() {
         return text.to_string();
     }
 

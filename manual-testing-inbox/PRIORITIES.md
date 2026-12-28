@@ -29,6 +29,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Esc: close an empty recording, pass-through setting - see `esc-key.md`
 - [ ] Cohere Nano by default, on a real microphone - see `cohere-default.md`
 - [ ] Vocabulary spelled right without a prompt - see `vocabulary-sounds-like.md`
 - [ ] Hold to talk or tap to keep recording - see `hold-to-talk.md`

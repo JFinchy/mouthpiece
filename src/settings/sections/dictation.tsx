@@ -27,11 +27,16 @@ export function ShortcutSection() {
   const [doubleTapEnabled, setDoubleTapEnabled] = useState(false);
   const [doubleTapChecked, setDoubleTapChecked] = useState(false);
   const [holdToTalk, setHoldToTalk] = useState<boolean | null>(null);
+  const [escPasses, setEscPasses] = useState<boolean | null>(null);
 
   useEffect(() => {
     invoke<ShortcutConfig>("get_shortcut")
       .then(setShortcut)
       .catch((err) => notifyError("get_shortcut", err));
+
+    invoke<boolean>("get_esc_passes_through")
+      .then(setEscPasses)
+      .catch((err) => notifyError("get_esc_passes_through", err));
 
     invoke<boolean>("get_hold_to_talk")
       .then(setHoldToTalk)
@@ -48,6 +53,14 @@ export function ShortcutSection() {
     invoke("set_double_tap_enabled", { enabled }).catch((err) => {
       notifyError("set_double_tap_enabled", err);
       setDoubleTapEnabled(!enabled);
+    });
+  }
+
+  function toggleEscPasses(enabled: boolean) {
+    setEscPasses(enabled);
+    invoke("set_esc_passes_through", { enabled }).catch((err) => {
+      notifyError("set_esc_passes_through", err);
+      setEscPasses(!enabled);
     });
   }
 
@@ -131,6 +144,17 @@ export function ShortcutSection() {
           />
           Hold the key to talk and let go to finish. A quick tap still starts a recording that runs until you press
           again.
+        </label>
+      )}
+      {escPasses !== null && (
+        <label className="mt-3 flex items-center gap-2 text-xs opacity-80">
+          <input
+            type="checkbox"
+            className="checkbox checkbox-xs"
+            checked={escPasses}
+            onChange={(e) => toggleEscPasses(e.target.checked)}
+          />
+          Pass Esc on to the app you're in. Turn off and Esc only acts on Mouthpiece while you're dictating.
         </label>
       )}
       {doubleTapChecked && (

@@ -28,6 +28,15 @@ test.describe("settings", () => {
     await expect(page.getByTestId("toast")).toHaveCount(0);
   });
 
+  test("Esc passes through unless switched off", async ({ page, consoleErrors: _ }) => {
+    await open(page, "settings");
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Dictation", exact: true }).click();
+    const pass = page.getByRole("checkbox", { name: /Pass Esc on/ });
+    await expect(pass).toBeChecked();
+    await pass.uncheck();
+    await expect.poll(() => calls(page, "set_esc_passes_through")).toEqual([{ enabled: false }]);
+  });
+
   test("hold to talk starts on and keeping the clipboard starts off", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings");
     const nav = (name: string) => page.locator(".dw-sidebar").getByRole("button", { name, exact: true }).click();
