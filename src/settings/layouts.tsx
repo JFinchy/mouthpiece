@@ -5,7 +5,7 @@ import { shortcutLabel, type ShortcutConfig } from "../shortcut";
 import { type WaveformConfig } from "../waveformConfig";
 import { ReadinessPanel } from "./ReadinessPanel";
 import { type ReadinessFix } from "./readiness";
-import { IconAgent, IconBook, IconCards, IconChart, IconClipboard, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconWave, IconWindow } from "./icons";
+import { IconAgent, IconBook, IconCards, IconChart, IconClipboard, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconPrompter, IconWave, IconWindow } from "./icons";
 import { type ModelStatus } from "./shared";
 import { AgentsSection } from "./sections/agents";
 import { AboutSection, LogsSection, UpdatesSection } from "./sections/app";
@@ -19,6 +19,7 @@ import { DeliverySection, WebhookSection } from "./sections/integrations";
 import { LlmSection } from "./sections/llm";
 import { MeetingsSection } from "./sections/meetings";
 import { AppModesSection } from "./sections/modes";
+import { PrompterSection } from "./sections/prompter";
 import { SnippetsSection, VocabularySection } from "./sections/vocabulary";
 import { ModelsSection, VoiceIsolationSection } from "./sections/voice";
 
@@ -33,6 +34,7 @@ export type PageId =
   | "insights"
   | "history"
   | "meetings"
+  | "prompter"
   | "integrations"
   | "agents"
   | "appearance"
@@ -51,6 +53,7 @@ export const NAV: { id: PageId; label: string; icon: () => ReactElement }[] = [
   { id: "insights", label: "Insights", icon: IconChart },
   { id: "history", label: "History", icon: IconClock },
   { id: "meetings", label: "Meetings", icon: IconPeople },
+  { id: "prompter", label: "Prompter", icon: IconPrompter },
   { id: "integrations", label: "Integrations", icon: IconPlug },
   { id: "agents", label: "Coding agents", icon: IconAgent },
 ];
@@ -71,6 +74,7 @@ export const PAGE_TITLE: Record<PageId, string> = {
   insights: "Insights — usage & feature adoption",
   history: "History",
   meetings: "Meetings — transcripts split by speaker",
+  prompter: "Prompter — read a script at the camera",
   integrations: "Integrations — delivery & webhook",
   agents: "Coding agents",
   appearance: "Appearance",
@@ -232,6 +236,7 @@ export function SidebarLayout({
             {page === "insights" && <InsightsSection />}
             {page === "history" && <HistorySection />}
             {page === "meetings" && <MeetingsSection focusMeetingId={focusMeetingId} onFocusHandled={onFocusHandled} />}
+            {page === "prompter" && <PrompterSection />}
             {page === "integrations" && (
               <>
                 <DeliverySection />
@@ -1178,6 +1183,10 @@ export function ChainLayout({
                 onChangeWaveform={onChangeWaveform}
               />
               {appearance}
+              <div className="mb-4 border-t border-base-content/10 pt-3">
+                <h3 className="mb-2 text-sm font-semibold">Prompter</h3>
+                <PrompterSection />
+              </div>
               <UpdatesSection />
               <div className="mb-4 border-t border-base-content/10 pt-3">
                 <AboutSection />

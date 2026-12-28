@@ -141,3 +141,12 @@ export function IconInfo() {
     </svg>
   );
 }
+
+export function IconPrompter() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4h6M7 10h10M7 14h7" />
+    </svg>
+  );
+}

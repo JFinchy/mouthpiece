@@ -66,6 +66,8 @@ struct Request {
     terms: Vec<String>,
     #[serde(default)]
     query: Option<String>,
+    #[serde(default)]
+    text: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -161,8 +163,28 @@ fn respond(app: &AppHandle, req: Request, stream: &UnixStream) -> Value {
             Err(err) => json!({"ok": false, "error": err}),
         },
         "vocab_list" => json!({"ok": true, "terms": crate::config::load(app).vocabulary}),
+        "prompt" => match show_script(app, req.text.as_deref().unwrap_or_default()) {
+            Ok(()) => json!({"ok": true}),
+            Err(err) => json!({"ok": false, "error": err}),
+        },
+        "prompt_close" => {
+            crate::prompter::control(app, crate::prompter::Action::Close);
+            json!({"ok": true})
+        }
         other => json!({"ok": false, "error": format!("unknown command {other:?}")}),
     }
+}
+
+/// Loads a script sent over the socket. It's shown paused, so nothing
+/// outside the app can start the microphone, and it never replaces one
+/// that's being read.
+fn show_script(app: &AppHandle, text: &str) -> Result<(), String> {
+    if crate::prompter::is_running(app) {
+        return Err(
+            "The prompter is being read from right now; try again once it's paused.".into(),
+        );
+    }
+    crate::prompter::load(app, text)
 }
 
 fn status(app: &AppHandle) -> Status {

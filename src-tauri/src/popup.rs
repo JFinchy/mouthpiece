@@ -171,6 +171,14 @@ pub fn start_drag(app: &AppHandle, payload: String, is_files: bool) -> Result<()
     .map_err(|e| format!("Couldn't start the drag: {e}"))
 }
 
+/// A panel that doesn't activate the app, but takes keys once clicked.
+/// Main thread.
+pub fn make_key_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    panel::convert(window, true)?;
+    Ok(())
+}
+
 /// A panel that neither activates the app nor takes the keyboard. Main thread.
 pub fn make_passive_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "macos")]

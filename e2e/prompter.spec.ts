@@ -1,0 +1,79 @@
+import type { Page } from "@playwright/test";
+import { calls, emit, expect, open, test } from "./fixtures";
+
+const SCRIPT = "Hello there everyone. [pause] Welcome to the demo.\n---\nThis is page two.";
+const next = (page: Page) => page.locator('[aria-current="true"]');
+const at = (position: number) => ({ position, paused: false, speaking: true, error: null });
+
+test.describe("prompter window", () => {
+  test("waits for Start, lights the next word and dims what's been read", async ({ page }) => {
+    await open(page, "prompter", { script: SCRIPT });
+    await expect(next(page)).toHaveText("Hello");
+    expect(await calls(page, "prompter_control")).toEqual([]);
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    expect(await calls(page, "prompter_control")).toEqual([{ action: "toggle" }]);
+
+    await emit(page, "prompter-progress", at(3));
+    await expect(next(page)).toHaveText("[pause]");
+    await expect(page.locator("[data-read]")).toHaveText(["Hello", "there", "everyone."]);
+    await expect(page.getByLabel("Hearing you")).toBeVisible();
+  });
+
+  test("shows one page at a time", async ({ page }) => {
+    await open(page, "prompter", { script: SCRIPT });
+    const text = page.getByLabel("Script");
+    await expect(text).not.toContainText("page two");
+    await emit(page, "prompter-progress", at(8));
+    await expect(text).toContainText("This is page two.");
+    await expect(text).not.toContainText("Hello");
+    await expect(page.getByText("2/2")).toBeVisible();
+  });
+
+  test("keys drive it and a click jumps", async ({ page }) => {
+    await open(page, "prompter", { script: SCRIPT });
+    await expect(next(page)).toHaveText("Hello");
+    for (const key of ["Space", "ArrowLeft", "PageDown", "Escape"]) await page.keyboard.press(key);
+    expect(await calls(page, "prompter_control")).toEqual(
+      ["toggle", "back", "next_page", "close"].map((action) => ({ action })),
+    );
+    await page.getByText("Welcome").click();
+    expect(await calls(page, "prompter_jump")).toEqual([{ position: 4 }]);
+    await expect(next(page)).toHaveText("Welcome");
+  });
+
+  test("shows why it couldn't start", async ({ page }) => {
+    await open(page, "prompter", { script: SCRIPT });
+    await emit(page, "prompter-progress", { position: 0, paused: true, speaking: false, error: "No microphone." });
+    await expect(page.getByRole("alert")).toHaveText("No microphone.");
+  });
+});
+
+test.describe("prompter settings", () => {
+  test("sends the script and saves how it scrolls", async ({ page }) => {
+    await open(page, "settings");
+    await page.getByRole("button", { name: "Prompter", exact: true }).click();
+    const show = page.getByRole("button", { name: "Show prompter" });
+    await expect(show).toBeDisabled();
+    await page.getByRole("textbox", { name: "Script" }).fill("Read this out.");
+    await show.click();
+    expect(await calls(page, "prompter_load")).toEqual([{ text: "Read this out." }]);
+
+    await expect(page.getByRole("checkbox", { name: /Only my voice/ })).toBeDisabled();
+    await page.getByLabel("Scrolling").selectOption("steady");
+    await expect(page.getByLabel("Speed")).toBeVisible();
+    await expect
+      .poll(() => calls(page, "set_prompter_settings"))
+      .toEqual([{ settings: expect.objectContaining({ mode: "steady", placement: "notch" }) }]);
+  });
+
+  test("opens a script file and reports a refusal", async ({ page }) => {
+    await open(page, "settings", { failing: { prompter_load: "There's nothing to read in that script." } });
+    await page.getByRole("button", { name: "Prompter", exact: true }).click();
+    await page
+      .getByLabel("Open script file")
+      .setInputFiles({ name: "talk.md", mimeType: "text/markdown", buffer: Buffer.from("[pause]") });
+    await expect(page.getByRole("textbox", { name: "Script" })).toHaveValue("[pause]");
+    await page.getByRole("button", { name: "Show prompter" }).click();
+    await expect(page.getByRole("alert")).toHaveText("There's nothing to read in that script.");
+  });
+});

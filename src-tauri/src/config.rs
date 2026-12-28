@@ -150,6 +150,9 @@ pub struct AppConfig {
     /// `live.rs`. On by default; off restores whole-recording transcription.
     #[serde(default = "default_true")]
     pub live_transcribe_enabled: bool,
+    /// How the prompter scrolls and where it sits (see `prompter.rs`).
+    #[serde(default)]
+    pub prompter: crate::prompter::Settings,
     /// Whether a voice profile has been enrolled (see `voice_isolation.rs`).
     /// Mirrors whether `voice_profile.json` exists on disk; kept in config
     /// too so callers don't need filesystem access just to check status.
@@ -330,6 +333,7 @@ impl Default for AppConfig {
             meeting_auto_detect: true,
             isolated_voice_enabled: false,
             live_transcribe_enabled: true,
+            prompter: Default::default(),
             voice_enrolled: false,
             webhook_url: None,
             theme: crate::theme::Theme::default(),

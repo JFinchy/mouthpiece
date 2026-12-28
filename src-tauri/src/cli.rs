@@ -12,6 +12,7 @@
 //! mouthpiece status
 //! mouthpiece vocab add TERM...
 //! mouthpiece vocab list
+//! mouthpiece prompt FILE | --close
 //! mouthpiece mcp
 //! ```
 
@@ -34,6 +35,9 @@ const USAGE: &str = "Usage: mouthpiece <command>
   status             Show what Mouthpiece is doing, as JSON.
   vocab add TERM...  Add words to the vocabulary.
   vocab list         Print the vocabulary, one term per line.
+  prompt FILE        Put a script in the prompter (- reads stdin). It waits
+                     for you to press Start.
+  prompt --close     Close the prompter.
   mcp                Run as an MCP server on stdin/stdout, for coding agents.
 
 Mouthpiece has to be running.";
@@ -113,6 +117,25 @@ fn vocab_add(terms: &[String]) -> Result<Vec<String>, String> {
         .unwrap_or_default())
 }
 
+/// What fits in one socket request (see `cli_server::MAX_REQUEST_BYTES`)
+/// once escaped as JSON.
+const MAX_SCRIPT_REQUEST: usize = 60 * 1024;
+
+fn show_script(script: &str) -> Result<(), String> {
+    let req = json!({"cmd": "prompt", "text": script});
+    if req.to_string().len() > MAX_SCRIPT_REQUEST {
+        return Err("That script is too long to send; paste it in Settings → Prompter.".into());
+    }
+    request(&req, Duration::from_secs(10)).map(drop)
+}
+
+fn read_script(path: &str) -> Result<String, String> {
+    if path == "-" {
+        return std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string());
+    }
+    std::fs::read_to_string(path).map_err(|e| format!("couldn't read {path}: {e}"))
+}
+
 fn run(args: &[String]) -> i32 {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let result: Result<(), String> = match words.as_slice() {
@@ -150,6 +173,10 @@ fn run(args: &[String]) -> i32 {
                 }
             })
         }
+        ["prompt", "--close"] => {
+            request(&json!({"cmd": "prompt_close"}), Duration::from_secs(10)).map(drop)
+        }
+        ["prompt", path] => read_script(path).and_then(|script| show_script(&script)),
         ["mcp"] => {
             mcp_serve(std::io::stdin().lock(), std::io::stdout().lock());
             Ok(())
@@ -234,6 +261,20 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "show_script",
+            "description": "Put a script in the user's prompter, a panel under their camera they read from while presenting \
+    or recording. Use it when they ask for something to read aloud, such as demo narration or talking points. Plain text \
+    or Markdown; [square brackets] are cues that aren't read and a line with --- starts a new page. It waits for the user \
+    to press Start, and is refused while they're reading something else.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "script": {"type": "string", "description": "The words to read."}
+                },
+                "required": ["script"]
+            }
+        },
+        {
             "name": "mouthpiece_status",
             "description": "Whether Mouthpiece is idle or recording, its version, and which coding agents are waiting for the user.",
             "inputSchema": {"type": "object", "properties": {}}
@@ -279,6 +320,18 @@ fn call_tool(name: &str, args: &Value) -> Value {
             Ok(r) => text_result(r["text"].as_str().unwrap_or_default().to_string(), false),
             Err(err) => text_result(err, true),
         },
+        "show_script" => {
+            let Some(script) = args["script"].as_str() else {
+                return text_result("show_script needs a script".into(), true);
+            };
+            match show_script(script) {
+                Ok(()) => text_result(
+                    "The script is in the prompter, waiting for the user to press Start.".into(),
+                    false,
+                ),
+                Err(err) => text_result(err, true),
+            }
+        }
         "mouthpiece_status" => match request(&json!({"cmd": "status"}), Duration::from_secs(10)) {
             Ok(r) => text_result(r["status"].to_string(), false),
             Err(err) => text_result(err, true),
@@ -400,6 +453,7 @@ mod tests {
                 "ask_user",
                 "add_vocabulary",
                 "clipboard_context",
+                "show_script",
                 "mouthpiece_status"
             ]
         );

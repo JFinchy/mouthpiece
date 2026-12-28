@@ -131,3 +131,11 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## Textream
+
+The prompter (`src-tauri/src/prompter.rs`, `prompter_script.rs`) takes the
+idea of following a speaker through a script with fuzzy matching from
+[Textream](https://github.com/f/textream) by Fatih Kadir Akin (MIT License,
+Copyright (c) 2026 Fatih Kadir Akin). The code here is written separately in
+Rust and TypeScript; no Textream source is included.
