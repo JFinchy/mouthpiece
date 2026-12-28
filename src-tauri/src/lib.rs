@@ -768,14 +768,18 @@ pub fn run() {
             });
 
             std::thread::spawn(sounds_like::warm);
-            let mut model_id = String::new();
-            let pinned = config::update(app.handle(), |cfg| {
-                model_id = models::pin_startup_model(cfg, |id| {
-                    models::resolve_model_path(app.handle(), id).is_some()
+            let downloaded = |id: &str| models::resolve_model_path(app.handle(), id).is_some();
+            let mut model_id =
+                models::startup_model_id(saved_config.active_model.as_deref(), downloaded);
+            // Recorded once, so a later download doesn't change which model
+            // starts. Not over a config that couldn't be read.
+            if saved_config.active_model.is_none() && config::safe_to_overwrite(app.handle()) {
+                let pinned = config::update(app.handle(), |cfg| {
+                    model_id = models::pin_startup_model(cfg, downloaded);
                 });
-            });
-            if let Err(err) = pinned {
-                applog!("models: couldn't save the startup model: {err}");
+                if let Err(err) = pinned {
+                    applog!("models: couldn't save the startup model: {err}");
+                }
             }
             let model_path = models::resolve_model_path(app.handle(), &model_id)
                 .or_else(|| models::model_path(app.handle(), &model_id).ok())

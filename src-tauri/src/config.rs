@@ -440,13 +440,26 @@ pub fn load(app: &AppHandle) -> AppConfig {
     cfg
 }
 
+/// Whether writing the config can't destroy settings nobody has read: it
+/// reads, or there is none yet. For writes the user didn't ask for.
+pub fn safe_to_overwrite(app: &AppHandle) -> bool {
+    config_path(app).is_ok_and(|path| readable_or_absent(&path))
+}
+
+fn readable_or_absent(path: &Path) -> bool {
+    match std::fs::read(path) {
+        Ok(_) => true,
+        Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// A missing file means a fresh install (defaults). A file that exists but
 /// won't parse is moved aside instead of ignored: every setter does
 /// load-modify-save, so silently returning defaults here meant the very
 /// next setting change overwrote the user's real config (modes,
 /// vocabulary, snippets, webhook) with defaults.
 fn load_from(path: &Path) -> AppConfig {
-    let contents = match std::fs::read_to_string(path) {
+    let contents = match std::fs::read(path) {
         Ok(contents) => contents,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return AppConfig::default(),
         Err(err) => {
@@ -454,7 +467,7 @@ fn load_from(path: &Path) -> AppConfig {
             return AppConfig::default();
         }
     };
-    match serde_json::from_str(&contents) {
+    match serde_json::from_slice(&contents) {
         Ok(cfg) => cfg,
         Err(err) => {
             let stamp = std::time::SystemTime::now()
@@ -670,6 +683,30 @@ mod tests {
             std::fs::read_to_string(aside[0].path()).unwrap(),
             "{ \"vocabulary\": [\"kub"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_config_that_isnt_text_is_moved_aside_too() {
+        let dir = scratch_dir("bytes");
+        let path = dir.join("config.json");
+        std::fs::write(&path, [b'{', 0xff, b'}']).unwrap();
+
+        let _ = load_from(&path);
+
+        assert!(!path.exists(), "damaged file should have been moved aside");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_config_that_cant_be_read_is_not_safe_to_overwrite() {
+        let dir = scratch_dir("unreadable");
+        assert!(readable_or_absent(&dir.join("config.json")), "new install");
+        std::fs::write(dir.join("config.json"), "{}").unwrap();
+        assert!(readable_or_absent(&dir.join("config.json")));
+        // A folder where the file should be: reading fails, and not as "missing".
+        assert!(!readable_or_absent(&dir));
         let _ = std::fs::remove_dir_all(dir);
     }
 
