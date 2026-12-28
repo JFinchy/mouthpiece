@@ -66,6 +66,7 @@ mod sequence;
 mod shortcut;
 mod snippets;
 mod sounds;
+mod sounds_like;
 mod speaker_poller;
 mod stop_guard;
 mod structure;
@@ -755,10 +756,9 @@ pub fn run() {
                 let _ = status_app.emit("audio-device-status", status);
             });
 
-            let model_id = saved_config
-                .active_model
-                .clone()
-                .unwrap_or_else(|| models::default_model_id().to_string());
+            let model_id = models::startup_model_id(saved_config.active_model.as_deref(), |id| {
+                models::resolve_model_path(app.handle(), id).is_some()
+            });
             let model_path = models::resolve_model_path(app.handle(), &model_id)
                 .or_else(|| models::model_path(app.handle(), &model_id).ok())
                 .unwrap_or_default();

@@ -286,6 +286,9 @@ pub fn format_in_project(
     // The user's learned replacements (see `corrections.rs`) fix known
     // mis-hearings first, so every later pass sees the corrected word.
     let text = crate::corrections::apply_replacements(&text, &cfg.replacements);
+    // Vocabulary terms that came out spaced or spelled a little differently
+    // (see `sounds_like.rs`).
+    let text = crate::sounds_like::apply(&text, &cfg.vocabulary);
     // Then the repo's team replacements (`.mouthpiece.json`), if the user
     // allowed that file: personal ones went first, so they win.
     let text = match project.map(|p| p.trusted_replacements(&cfg.trusted_repo_configs)) {

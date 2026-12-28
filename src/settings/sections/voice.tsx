@@ -169,8 +169,9 @@ export function ModelsSection() {
               )}
               {m.id === "cohere-nano" && (
                 <p className="mt-1.5 opacity-60">
-                  Cohere's open model, run on this Mac. Fewest mistakes on everyday speech and voice commands,
-                  but it ignores your vocabulary list, so uncommon names can come out spelled by ear.
+                  Cohere's open model, run on this Mac, and the default for new installs. Fewest mistakes on
+                  everyday speech and voice commands. It can't be told your vocabulary in advance, so only
+                  near-spellings are corrected afterwards.
                 </p>
               )}
             </li>

@@ -77,8 +77,25 @@ pub fn label_for(id: &str) -> String {
     )
 }
 
+/// What a new install downloads and uses.
 pub fn default_model_id() -> &'static str {
-    "base.en"
+    crate::cohere::ID
+}
+
+/// The model to start with. Without a saved choice, an install that already
+/// has a Whisper model (the old default was never written to the config)
+/// keeps using it rather than finding its new default missing.
+pub fn startup_model_id(saved: Option<&str>, downloaded: impl Fn(&str) -> bool) -> String {
+    saved.map_or_else(
+        || {
+            ["base.en", "small.en", "tiny.en"]
+                .into_iter()
+                .find(|id| downloaded(id))
+                .unwrap_or(default_model_id())
+                .to_string()
+        },
+        str::to_string,
+    )
 }
 
 fn find(id: &str) -> Option<&'static ModelInfo> {
@@ -354,6 +371,22 @@ mod tests {
                 .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         }
         assert!(find(default_model_id()).is_some());
+    }
+
+    #[test]
+    fn an_upgrade_keeps_the_model_it_has_and_a_new_install_gets_nano() {
+        let has = |ids: &'static [&str]| move |id: &str| ids.contains(&id);
+        assert_eq!(startup_model_id(None, has(&[])), crate::cohere::ID);
+        assert_eq!(startup_model_id(None, has(&["base.en"])), "base.en");
+        assert_eq!(
+            startup_model_id(None, has(&["small.en", "base.en"])),
+            "base.en"
+        );
+        assert_eq!(startup_model_id(None, has(&["tiny.en"])), "tiny.en");
+        assert_eq!(
+            startup_model_id(Some("small.en"), has(&["base.en"])),
+            "small.en"
+        );
     }
 
     #[test]
