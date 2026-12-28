@@ -693,6 +693,7 @@ pub fn run() {
             meeting::open_meeting,
             meeting::delete_meeting,
             meeting::transcribe_meeting,
+            meeting::transcribe_audio_file,
             meeting::get_meeting_speakers,
             meeting::set_meeting_speakers,
             meeting::get_meeting_auto_detect,

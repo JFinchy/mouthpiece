@@ -826,6 +826,54 @@ impl Drop for Dequeue<'_> {
     }
 }
 
+/// What a recording with no transcript yet is called: the name of the file it
+/// came from, or when it started.
+fn title_of(dir: &Path, id: &str) -> String {
+    std::fs::read_to_string(dir.join(format!("{id}.title")))
+        .ok()
+        .or_else(|| started_at(id).map(meeting_title))
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// Audio or video files `afconvert` can read.
+const AUDIO_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "m4a", "aac", "aif", "aiff", "caf", "flac", "mp4", "mov",
+];
+
+/// Converts `source` to the 16 kHz mono WAV the transcriber reads, filed like
+/// a recording under `id`. The source is only read.
+fn import_audio(dir: &Path, source: &Path) -> Result<String, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let (id, reserved) = create_recording(dir, chrono::Local::now())?;
+    drop(reserved);
+    let wav = dir.join(format!("{id}.wav"));
+    let part = dir.join(format!("{id}.part"));
+    let converted = std::process::Command::new("/usr/bin/afconvert")
+        // Mixed to one channel: two would be read as mic and call audio.
+        .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", "--mix"])
+        .arg(source)
+        .arg(&part)
+        .output()
+        .is_ok_and(|out| out.status.success())
+        && std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o600)).is_ok()
+        && std::fs::rename(&part, &wav).is_ok();
+    if !converted {
+        let _ = std::fs::remove_file(&part);
+        let _ = std::fs::remove_file(&wav);
+        return Err("Couldn't read the audio in that file.".into());
+    }
+    if let Some(name) = source.file_stem() {
+        let title: String = name
+            .to_string_lossy()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(80)
+            .collect();
+        write_private(&dir.join(format!("{id}.title")), &title)?;
+    }
+    Ok(id)
+}
+
 /// Turns a queued recording into its transcript, reporting progress, and
 /// tells the widget how it went.
 fn transcribe_saved(app: &AppHandle, id: &str) {
@@ -992,6 +1040,7 @@ fn transcribe_file(app: &AppHandle, id: &str) -> Result<MeetingSummary, String> 
         return Err("No speech was found in the meeting recording.".into());
     }
 
+    let vocabulary = crate::config::load(app).vocabulary;
     let whisper = &app.state::<RecordingState>().whisper;
     let mut lines = Vec::new();
     let total = turns.len();
@@ -1007,7 +1056,8 @@ fn transcribe_file(app: &AppHandle, id: &str) -> Result<MeetingSummary, String> 
             let context = format!("{} {text}", recent_context(&lines));
             let heard =
                 whisper.transcribe_samples_in_context(piece, None, context.trim(), &|_| {})?;
-            let heard = crate::stt::strip_non_speech(&heard);
+            let heard =
+                crate::sounds_like::apply(&crate::stt::strip_non_speech(&heard), &vocabulary);
             if !heard.trim().is_empty() {
                 if !text.is_empty() {
                     text.push(' ');
@@ -1031,12 +1081,13 @@ fn transcribe_file(app: &AppHandle, id: &str) -> Result<MeetingSummary, String> 
     }
 
     progress("Saving", Some(100));
-    let title = meeting_title(started_at(id).unwrap_or_else(chrono::Local::now));
+    let title = title_of(&dir, id);
     let detail = meeting_detail(duration, &lines);
     let markdown = render_markdown(&title, &detail, &lines);
     write_private(&dir.join(format!("{id}.md")), &markdown)?;
     let _ = std::fs::remove_file(&wav);
     let _ = std::fs::remove_file(&obs_path);
+    let _ = std::fs::remove_file(dir.join(format!("{id}.title")));
     Ok(MeetingSummary {
         id: id.to_string(),
         title,
@@ -2721,8 +2772,7 @@ fn summarize(dir: &Path, id: &str, status: &MeetingStatus) -> MeetingSummary {
     let title = lines
         .next()
         .and_then(|l| l.strip_prefix("# ").map(str::to_string))
-        .or_else(|| started_at(id).map(meeting_title))
-        .unwrap_or_else(|| id.to_string());
+        .unwrap_or_else(|| title_of(dir, id));
     let detail = lines
         .next()
         .filter(|l| !l.starts_with("## ") && parse_turn_header(l).is_none());
@@ -2910,7 +2960,7 @@ pub async fn delete_meeting(app: AppHandle, id: String) -> Result<(), String> {
         return Err("That meeting is still being recorded or transcribed.".into());
     }
     let dir = meetings_dir(&app)?;
-    for ext in ["md", "wav", "obs.json"] {
+    for ext in ["md", "wav", "obs.json", "title"] {
         let path = dir.join(format!("{id}.{ext}"));
         if path.exists() {
             std::fs::remove_file(&path).map_err(|e| e.to_string())?;
@@ -2934,6 +2984,33 @@ pub async fn transcribe_meeting(app: AppHandle, id: String) -> Result<(), String
     announce(&app);
     std::thread::spawn(move || transcribe_saved(&app, &id));
     Ok(())
+}
+
+/// Lets the user pick an audio or video file and transcribes it like a
+/// meeting. False when they cancel.
+#[tauri::command]
+pub async fn transcribe_audio_file(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    crate::privacy::require_history_unlocked(&app)?;
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .set_title("Choose a recording to transcribe")
+        .add_filter("Audio and video", AUDIO_EXTENSIONS)
+        .blocking_pick_file()
+    else {
+        return Ok(false);
+    };
+    let source = picked.into_path().map_err(|e| e.to_string())?;
+    let dir = meetings_dir(&app)?;
+    // A long file takes a while to convert; keep it off the async thread.
+    let id = tauri::async_runtime::spawn_blocking(move || import_audio(&dir, &source))
+        .await
+        .map_err(|e| e.to_string())??;
+    enqueue(&app, &id);
+    announce(&app);
+    std::thread::spawn(move || transcribe_saved(&app, &id));
+    Ok(true)
 }
 
 #[tauri::command]
@@ -3050,6 +3127,40 @@ pub fn spawn_auto_detect(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_audio_file_is_imported_as_mono_16k_and_named_after_itself() {
+        let dir = std::env::temp_dir().join(format!("dw-import-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("Stand up.wav");
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 44_100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::create(&source, spec).unwrap();
+        for i in 0..44_100 * 2 {
+            writer.write_sample(((i % 200) * 100) as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+
+        let id = import_audio(&dir, &source).unwrap();
+        let wav = hound::WavReader::open(dir.join(format!("{id}.wav"))).unwrap();
+        assert_eq!((wav.spec().channels, wav.spec().sample_rate), (1, 16_000));
+        assert_eq!(title_of(&dir, &id), "Stand up");
+        assert!(source.exists());
+
+        std::fs::write(dir.join("bad.m4a"), "not audio").unwrap();
+        assert!(import_audio(&dir, &dir.join("bad.m4a")).is_err());
+        let recordings = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with("20"))
+            .count();
+        assert_eq!(recordings, 2, "only the good file's audio and title");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn segments_from_one_speaker_merge_into_turns() {

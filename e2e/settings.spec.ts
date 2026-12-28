@@ -28,6 +28,23 @@ test.describe("settings", () => {
     await expect(page.getByTestId("toast")).toHaveCount(0);
   });
 
+  test("hold to talk starts on and keeping the clipboard starts off", async ({ page, consoleErrors: _ }) => {
+    await open(page, "settings");
+    const nav = (name: string) => page.locator(".dw-sidebar").getByRole("button", { name, exact: true }).click();
+
+    await nav("Dictation");
+    const hold = page.getByRole("checkbox", { name: /Hold the key to talk/ });
+    await expect(hold).toBeChecked();
+    await hold.uncheck();
+    await expect.poll(() => calls(page, "set_hold_to_talk")).toEqual([{ enabled: false }]);
+
+    await nav("Integrations");
+    const keep = page.getByRole("checkbox", { name: /Keep my clipboard/ });
+    await expect(keep).not.toBeChecked();
+    await keep.check();
+    await expect.poll(() => calls(page, "set_keep_clipboard")).toEqual([{ enabled: true }]);
+  });
+
   test("Transcribe while you talk is on by default and can be switched off", async ({
     page,
     consoleErrors: _,

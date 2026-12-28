@@ -868,6 +868,7 @@ export function installMockBackend() {
       void emit("meeting-changed", state.meetingStatus);
       return null;
     },
+    transcribe_audio_file: () => true,
     get_meeting_speakers: () => state.meetingSpeakers,
     set_meeting_speakers: (args) => {
       state.meetingSpeakers = Number(args.speakers);

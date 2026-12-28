@@ -79,6 +79,15 @@ function RecordControl({ status }: { status: MeetingStatus | null }) {
         >
           {recording ? "Stop meeting" : "Start meeting"}
         </button>
+        <button
+          className="btn btn-sm"
+          onClick={() =>
+            invoke("transcribe_audio_file").catch((err) => notifyError("Couldn't transcribe that file", err))
+          }
+          data-testid="meeting-import"
+        >
+          Transcribe a file…
+        </button>
         {recording ? (
           <span className="flex items-center gap-1.5 text-sm tabular-nums" data-testid="meeting-elapsed">
             <span className="h-2 w-2 animate-pulse rounded-full bg-error motion-reduce:animate-none" />

@@ -27,6 +27,13 @@ test.describe("meetings page", () => {
     await expect(page.getByTestId("meeting-toggle")).toHaveText("Start meeting");
   });
 
+  test("a file can be picked for transcribing", async ({ page, consoleErrors: _ }) => {
+    await open(page, "settings");
+    await goTo(page, "Meetings");
+    await page.getByTestId("meeting-import").click();
+    await expect.poll(() => calls(page, "transcribe_audio_file")).toHaveLength(1);
+  });
+
   test("lists transcripts: view, retry, delete", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings");
     await goTo(page, "Meetings");
