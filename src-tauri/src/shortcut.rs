@@ -1,4 +1,6 @@
+use crate::capture::{Request, Trigger};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut};
 
@@ -12,6 +14,43 @@ pub struct PushToTalkState {
     /// combination, or a hand-edited config holds an invalid one). `None`
     /// means the hotkey works. Surfaced by the readiness checks.
     pub error: Mutex<Option<String>>,
+    /// The press that started the current recording: when the key went
+    /// down, and which recording, so letting go of a held key can end it.
+    held: Mutex<Option<(Instant, u64)>>,
+}
+
+/// A press at least this long is a hold, and releasing it ends the recording.
+/// Anything shorter is a tap, and recording goes on until the next press.
+const HOLD: Duration = Duration::from_millis(500);
+
+fn is_hold(pressed: Instant, released: Instant) -> bool {
+    released.saturating_duration_since(pressed) >= HOLD
+}
+
+/// The dictation hotkey went down: start, or stop what's recording.
+pub fn hotkey_pressed(app: &AppHandle) {
+    let at = Instant::now();
+    let started =
+        crate::recording::request_dictation_session(app, Request::ToggleDictation(Trigger::Hotkey));
+    *app.state::<PushToTalkState>().held.lock().unwrap() = started.map(|session| (at, session));
+}
+
+/// The dictation hotkey came up: hold to talk ends the recording here.
+pub fn hotkey_released(app: &AppHandle) {
+    let released = Instant::now();
+    let Some((pressed, session)) = app.state::<PushToTalkState>().held.lock().unwrap().take()
+    else {
+        return;
+    };
+    let recording = app.state::<crate::recording::RecordingState>();
+    // A recording paused with Esc while the key was down stays paused.
+    if is_hold(pressed, released)
+        && crate::config::load(app).hold_to_talk
+        && recording.capture.is_session_active(session)
+        && !recording.audio.is_paused()
+    {
+        crate::recording::request_dictation(app, Request::StopDictation(Trigger::Hotkey));
+    }
 }
 
 /// The "paste as-is" shortcut: the push-to-talk hotkey plus Shift (or
@@ -62,6 +101,7 @@ pub fn register_initial(app: &AppHandle, cfg: ShortcutConfig) -> PushToTalkState
     }
     register_skip(app, &cfg);
     PushToTalkState {
+        held: Mutex::new(None),
         current: Mutex::new(cfg),
         error: Mutex::new(error),
     }
@@ -341,6 +381,14 @@ fn parse_code(code: &str) -> Option<Code> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_tap_keeps_recording_and_a_hold_ends_on_release() {
+        let pressed = std::time::Instant::now();
+        let after = |ms| pressed + std::time::Duration::from_millis(ms);
+        assert!(!super::is_hold(pressed, after(120)));
+        assert!(!super::is_hold(pressed, after(499)));
+        assert!(super::is_hold(pressed, after(500)));
+    }
 
     #[test]
     fn skip_shortcut_adds_shift_or_option() {

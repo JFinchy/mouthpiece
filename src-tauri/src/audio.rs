@@ -338,6 +338,16 @@ impl AudioHandle {
     }
 
     /// Which recording the buffer holds; see `recorded_since`.
+    /// How much audio the current recording holds, in seconds.
+    pub fn recorded_seconds(&self) -> f32 {
+        let samples = self.samples.lock().unwrap().len();
+        let (rate, channels) = unpack_format(self.format.load(Ordering::Relaxed));
+        if rate == 0 || channels == 0 {
+            return 0.0;
+        }
+        samples as f32 / (rate as f32 * channels as f32)
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
     }

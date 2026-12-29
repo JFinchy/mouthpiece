@@ -8,13 +8,23 @@ test.describe("Cohere Nano", () => {
     await page.locator(".dw-sidebar").getByRole("button", { name: "Voice", exact: true }).click();
     const row = page.getByRole("listitem").filter({ hasText: "Cohere Nano (English) — most accurate, fast" });
     await expect(row).toContainText("528MB");
-    await expect(row).toContainText("it ignores your vocabulary list");
+    await expect(row).toContainText("only near-spellings are corrected afterwards");
     await expect(row).not.toContainText("Managed by macOS");
 
     await row.getByRole("button", { name: "Download" }).click();
     expect(await calls(page, "download_model")).toEqual([{ id: "cohere-nano" }]);
     await row.getByRole("button", { name: "Use" }).click();
     expect(await calls(page, "set_active_model")).toEqual([{ id: "cohere-nano" }]);
+    await expect(row.getByText("Active")).toBeVisible();
+  });
+
+  test("on a new install, the default it hasn't downloaded yet can be downloaded", async ({ page }) => {
+    await open(page, "settings", { activeModel: "cohere-nano" });
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Voice", exact: true }).click();
+    const row = page.getByRole("listitem").filter({ hasText: "Cohere Nano (English) — most accurate, fast" });
+    await expect(row.getByText("Active")).toHaveCount(0);
+    await row.getByRole("button", { name: "Download" }).click();
+    expect(await calls(page, "download_model")).toEqual([{ id: "cohere-nano" }]);
     await expect(row.getByText("Active")).toBeVisible();
   });
 

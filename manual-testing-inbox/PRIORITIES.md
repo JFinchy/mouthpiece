@@ -29,6 +29,13 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Esc: close an empty recording, pass-through setting - see `esc-key.md`
+- [ ] Cohere Nano by default, on a real microphone - see `cohere-default.md`
+- [ ] Vocabulary spelled right without a prompt - see `vocabulary-sounds-like.md`
+- [ ] Hold to talk or tap to keep recording - see `hold-to-talk.md`
+- [ ] Keep my clipboard - see `keep-clipboard.md`
+- [ ] Transcribe an audio or video file - see `transcribe-file.md`
+- [ ] Smaller screenshots - see `clipboard-compression.md`
 - [ ] Prompter: notch placement, following a real voice, dictation and calls alongside it - see `prompter.md`
 - [ ] Prompter checklist mode: ticks arrive when you cover a point, not when you mention it - see `prompter-checklist.md`
 - [ ] Keyboard control of the clipboard popup - see `popup-keyboard.md`

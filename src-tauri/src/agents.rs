@@ -1093,7 +1093,7 @@ pub fn deliver_reply(
     let delivered = if text.is_empty() {
         Ok(())
     } else {
-        crate::paste::paste_text(text)
+        crate::paste::paste_dictation(app, text)
     };
     let tab_confirmed = matches!(kind, WindowChoice::Tty(_));
     let hold = (press_enter && !tab_confirmed) || agent_gone;

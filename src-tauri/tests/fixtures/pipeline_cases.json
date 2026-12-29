@@ -754,5 +754,17 @@
     "input": "run Qwen through Olima, not llama-cpp, then push the GGUF to hugging phase",
     "mode": "cli",
     "expect": "run Qwen through Ollama, not llama.cpp, then push the GGUF to Hugging Face"
+  },
+  {
+    "name": "a terminal keeps the case it heard, though the vocabulary has the word in capitals",
+    "input": "cd api && npm test | grep json",
+    "mode": "cli",
+    "expect": "cd api && npm test | grep json"
+  },
+  {
+    "name": "a terminal still joins and respells vocabulary terms",
+    "input": "run kube ctl get pods",
+    "mode": "cli",
+    "expect": "run kubectl get pods"
   }
 ]

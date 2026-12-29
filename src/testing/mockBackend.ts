@@ -35,6 +35,8 @@ export type Scenario = {
   checklist?: string;
   readiness?: { id: string; level: "ok" | "warn" | "error"; title: string; detail: string; fix: string | null }[];
   devices?: string[];
+  /// The speech model in use, downloaded or not. Base by default.
+  activeModel?: string;
   deviceStatus?: Json;
   /// How long `set_input_device` takes to report the new mic, like a real
   /// device switch (seconds for an iPhone mic). 0 (the default) is instant.
@@ -191,7 +193,7 @@ function initialState(scenario: Scenario) {
     activePocket: 1,
     delimiter: "\n\n",
     pockets: [] as { id: number; name: string; delimiter: string; items: string[] }[],
-    popup: { enabled: true, keep_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
+    popup: { enabled: true, keep_images: false, compress_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
     ocr: {
       max_edge: 2560,
       auto_ocr: false,
@@ -205,6 +207,9 @@ function initialState(scenario: Scenario) {
     logTranscripts: false,
     copyOnly: false,
     pressEnter: false,
+    holdToTalk: true,
+    escPasses: true,
+    keepClipboard: false,
     isolatedVoice: false,
     liveTranscribe: true,
     ambient: false,
@@ -260,7 +265,7 @@ function initialState(scenario: Scenario) {
       { id: "small.en", label: "Small (English) — more accurate, slower", size_mb: 190, downloaded: false, active: false },
       { id: "cohere-nano", label: "Cohere Nano (English) — most accurate, fast", size_mb: 528, downloaded: false, active: false, system: false },
       { id: "apple", label: "Apple Speech — built into macOS, fastest", size_mb: 0, downloaded: false, active: false, system: true },
-    ],
+    ].map((m) => (scenario.activeModel ? { ...m, active: m.id === scenario.activeModel } : m)),
     history: [
       { timestamp_ms: Date.now() - 60_000, text: "Look at @recording.rs and fix the crash", app_name: "Terminal", mode: "Cli", summary: null },
       { timestamp_ms: Date.now() - 3_600_000, text: "Let's meet at three.", app_name: "Slack", mode: "Casual", summary: null, original_text: "um let's meet at three" },
@@ -496,6 +501,12 @@ export function installMockBackend() {
     set_double_tap_enabled: setter("doubleTap", "enabled"),
     get_copy_only: () => state.copyOnly,
     set_copy_only: setter("copyOnly", "enabled"),
+    get_keep_clipboard: () => state.keepClipboard,
+    set_keep_clipboard: setter("keepClipboard", "enabled"),
+    get_esc_passes_through: () => state.escPasses,
+    set_esc_passes_through: setter("escPasses", "enabled"),
+    get_hold_to_talk: () => state.holdToTalk,
+    set_hold_to_talk: setter("holdToTalk", "enabled"),
     get_press_enter_enabled: () => state.pressEnter,
     set_press_enter_enabled: setter("pressEnter", "enabled"),
     get_isolated_voice_enabled: () => state.isolatedVoice,
@@ -951,6 +962,7 @@ export function installMockBackend() {
       void emit("meeting-changed", state.meetingStatus);
       return null;
     },
+    transcribe_audio_file: () => true,
     get_meeting_speakers: () => state.meetingSpeakers,
     set_meeting_speakers: (args) => {
       state.meetingSpeakers = Number(args.speakers);
@@ -1128,6 +1140,10 @@ export function installMockBackend() {
     },
     use_clipboard_entry: () => {
       if (historyLocked()) throw "History is locked.";
+      return null;
+    },
+    set_compress_images: (args) => {
+      state.popup.compress_images = Boolean(args.enabled);
       return null;
     },
     set_keep_images: (args) => {

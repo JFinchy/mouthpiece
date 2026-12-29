@@ -2,13 +2,13 @@
 //!
 //! Esc while recording pauses it (nothing is lost) and the widget asks what
 //! to do: Resume, Transcribe (the dictation shortcut), or Delete (Esc
-//! again). The widget's ✕ while the text is being prepared cancels the
+//! again). A recording with nothing in it to lose, just opened or with
+//! nobody speaking, closes on the first Esc instead. The widget's ✕ while the text is being prepared cancels the
 //! paste; the text goes to the clipboard instead, so nothing is lost there
 //! either.
 //!
-//! Esc is a global hotkey only while recording, and every press is passed
-//! on to the app in front, so Mouthpiece reacts to Esc without taking it
-//! away from anything else. ⇧Esc resumes, and is registered only while a
+//! Esc is a global hotkey only while recording. Each press is passed on to
+//! the app in front unless that's turned off in Settings. ⇧Esc resumes, and is registered only while a
 //! dictation is paused.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -95,15 +95,51 @@ pub fn resume_key() -> Shortcut {
     )
 }
 
+/// Esc on a recording younger than this closes it: it was opened by mistake
+/// or thought better of.
+const JUST_OPENED: f32 = 1.5;
+
+/// Past this length Esc always pauses. Someone who has recorded this long
+/// meant to, and listening back would delay the key.
+const LISTEN_BACK: f32 = 30.0;
+
+/// Whether deleting the recording would lose nothing. `heard` is only asked
+/// for a recording old enough to hold words and short enough to check.
+fn nothing_to_lose(seconds: f32, heard: impl FnOnce() -> bool) -> bool {
+    seconds < JUST_OPENED || (seconds <= LISTEN_BACK && !heard())
+}
+
+/// Whether speech detection hears anyone in the recording so far. True when
+/// it can't tell, so a failure never deletes anything.
+fn heard_anyone(app: &AppHandle) -> bool {
+    let recording = app.state::<crate::recording::RecordingState>();
+    let audio = &recording.audio;
+    let (raw, channels, rate) = audio.recorded_since(0, audio.generation());
+    if rate == 0 {
+        return false;
+    }
+    let Some(model) = crate::ambient::vad_model_path(app) else {
+        return true;
+    };
+    let mono = crate::stt::downmix(&raw, channels);
+    crate::live::has_speech(&model, &mono, rate).unwrap_or(true)
+}
+
 #[derive(Default)]
 pub struct DiscardState {
     /// A paste is being prepared (transcribing or refining).
     processing: AtomicBool,
     /// The paste was cancelled while processing: copy instead of pasting.
     cancel_requested: AtomicBool,
+    /// The recording being deleted had nothing in it: close without a word.
+    closing_empty: AtomicBool,
 }
 
 impl DiscardState {
+    pub fn take_closing_empty(&self) -> bool {
+        self.closing_empty.swap(false, Ordering::SeqCst)
+    }
+
     pub fn cancel_requested(&self) -> bool {
         self.cancel_requested.load(Ordering::SeqCst)
     }
@@ -187,13 +223,15 @@ fn discard_state(app: &AppHandle) -> tauri::State<'_, DiscardState> {
 /// whether it's paused.
 #[derive(Debug, PartialEq, Eq)]
 enum EscapeAction {
+    Close,
     Pause,
     Delete,
     Nothing,
 }
 
-fn escape_action(dictating: bool, paused: bool) -> EscapeAction {
+fn escape_action(dictating: bool, paused: bool, empty: impl FnOnce() -> bool) -> EscapeAction {
     match (dictating, paused) {
+        (true, false) if empty() => EscapeAction::Close,
         (true, false) => EscapeAction::Pause,
         (true, true) => EscapeAction::Delete,
         (false, _) => EscapeAction::Nothing,
@@ -208,19 +246,29 @@ fn is_dictating(app: &AppHandle) -> bool {
     )
 }
 
-/// Esc (the global hotkey): pause, or delete if already paused, then pass
-/// the key on to the app in front.
+/// Esc (the global hotkey): close an empty recording, otherwise pause, or
+/// delete if already paused. Then pass the key on, if that's wanted.
 pub fn on_escape(app: &AppHandle) {
-    let paused = app
-        .state::<crate::recording::RecordingState>()
-        .audio
-        .is_paused();
-    match escape_action(is_dictating(app), paused) {
+    let recording = app.state::<crate::recording::RecordingState>();
+    let paused = recording.audio.is_paused();
+    let empty = || {
+        let seconds = recording.audio.recorded_seconds();
+        nothing_to_lose(seconds, || heard_anyone(app))
+    };
+    match escape_action(is_dictating(app), paused, empty) {
+        EscapeAction::Close => {
+            discard_state(app)
+                .closing_empty
+                .store(true, Ordering::SeqCst);
+            delete(app);
+        }
         EscapeAction::Pause => pause(app),
         EscapeAction::Delete => delete(app),
         EscapeAction::Nothing => {}
     }
-    key_op(app, KeyOp::ForwardEscape);
+    if crate::config::load(app).esc_passes_through {
+        key_op(app, KeyOp::ForwardEscape);
+    }
 }
 
 /// Stop recording audio without ending the dictation.
@@ -275,6 +323,16 @@ pub fn cancel_paste(app: &AppHandle) {
 }
 
 #[tauri::command]
+pub fn get_esc_passes_through(app: AppHandle) -> bool {
+    crate::config::load(&app).esc_passes_through
+}
+
+#[tauri::command]
+pub fn set_esc_passes_through(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.esc_passes_through = enabled).map(|_| ())
+}
+
+#[tauri::command]
 pub fn pause_dictation(app: AppHandle) {
     pause(&app);
 }
@@ -299,11 +357,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_recording_closes_outright_only_when_nothing_would_be_lost() {
+        let silent = || false;
+        let spoken = || true;
+        assert!(nothing_to_lose(0.0, spoken), "just opened");
+        assert!(nothing_to_lose(1.4, spoken), "just opened");
+        assert!(nothing_to_lose(10.0, silent), "nobody spoke");
+        assert!(!nothing_to_lose(1.6, spoken));
+        assert!(!nothing_to_lose(31.0, silent), "too long to assume");
+        assert_eq!(escape_action(true, false, || true), EscapeAction::Close);
+        assert_eq!(escape_action(true, false, || false), EscapeAction::Pause);
+        assert_eq!(escape_action(true, true, || true), EscapeAction::Delete);
+        assert_eq!(escape_action(false, false, || true), EscapeAction::Nothing);
+    }
+
+    #[test]
+    #[ignore = "needs macOS `say`; run with `cargo test --lib hears_quiet_speech -- --ignored`"]
+    fn hears_quiet_speech_and_not_silence() {
+        let model =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/silero_vad.onnx");
+        let wav = std::env::temp_dir().join(format!("dw-vad-{}.wav", uuid::Uuid::new_v4()));
+        let said = std::process::Command::new("/usr/bin/say")
+            .args(["--data-format=LEI16@16000", "-o"])
+            .arg(&wav)
+            .arg("yes please send it")
+            .status()
+            .unwrap();
+        assert!(said.success());
+        let speech = crate::stt::load_samples_16k_mono(&wav).unwrap();
+        let _ = std::fs::remove_file(&wav);
+        for gain in [1.0, 0.1, 0.02] {
+            let audio: Vec<f32> = speech.iter().map(|s| s * gain).collect();
+            assert!(
+                crate::live::has_speech(&model, &audio, 16_000).unwrap(),
+                "gain {gain}"
+            );
+        }
+        let hiss: Vec<f32> = (0..16_000 * 5)
+            .map(|i| ((i * 7919 % 2001) as f32 - 1000.0) * 2e-6)
+            .collect();
+        for quiet in [vec![0.0; 16_000 * 5], hiss] {
+            assert!(!crate::live::has_speech(&model, &quiet, 16_000).unwrap());
+        }
+    }
+
+    #[test]
     fn first_escape_pauses_and_the_second_deletes() {
-        assert_eq!(escape_action(true, false), EscapeAction::Pause);
-        assert_eq!(escape_action(true, true), EscapeAction::Delete);
-        assert_eq!(escape_action(false, false), EscapeAction::Nothing);
-        assert_eq!(escape_action(false, true), EscapeAction::Nothing);
+        assert_eq!(escape_action(true, false, || false), EscapeAction::Pause);
+        assert_eq!(escape_action(true, true, || false), EscapeAction::Delete);
+        assert_eq!(escape_action(false, false, || false), EscapeAction::Nothing);
+        assert_eq!(escape_action(false, true, || false), EscapeAction::Nothing);
     }
 
     #[test]

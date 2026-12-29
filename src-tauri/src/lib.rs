@@ -16,6 +16,7 @@ mod clipstore;
 mod cohere;
 mod commit_message;
 mod compare;
+mod compress;
 mod config;
 mod context;
 mod corrections;
@@ -68,6 +69,7 @@ mod sequence;
 mod shortcut;
 mod snippets;
 mod sounds;
+mod sounds_like;
 mod speaker_poller;
 mod stop_guard;
 mod structure;
@@ -114,11 +116,12 @@ use logging::{clear_logs, get_logs};
 use models::{download_model, list_models, set_active_model};
 use modes::{get_modes, list_running_apps, set_modes};
 use recording::{
-    get_active_input_device, get_audio_device_status, get_copy_only, get_isolated_voice_enabled,
-    get_last_frontmost_app, get_next_mode_override, get_press_enter_enabled, get_vocabulary,
-    list_input_devices, set_copy_only, set_input_device, set_isolated_voice_enabled,
-    set_next_mode_override, set_press_enter_enabled, set_vocabulary, toggle_recording,
-    toggle_recording_command, RecordingState,
+    get_active_input_device, get_audio_device_status, get_copy_only, get_hold_to_talk,
+    get_isolated_voice_enabled, get_keep_clipboard, get_last_frontmost_app, get_next_mode_override,
+    get_press_enter_enabled, get_vocabulary, list_input_devices, set_copy_only, set_hold_to_talk,
+    set_input_device, set_isolated_voice_enabled, set_keep_clipboard, set_next_mode_override,
+    set_press_enter_enabled, set_vocabulary, toggle_recording, toggle_recording_command,
+    RecordingState,
 };
 use shortcut::{get_shortcut, set_shortcut, PushToTalkState};
 use snippets::{get_snippets, set_snippets};
@@ -452,8 +455,11 @@ pub fn run() {
                         if *triggered == expected {
                             crate::applog!("hotkey: {:?}", event.state);
                         }
-                        if *triggered == expected && event.state == PressState::Pressed {
-                            toggle_recording(app, capture::Trigger::Hotkey);
+                        if *triggered == expected {
+                            match event.state {
+                                PressState::Pressed => shortcut::hotkey_pressed(app),
+                                PressState::Released => shortcut::hotkey_released(app),
+                            }
                         }
                     }
                     let skip = shortcut::to_shortcut(&shortcut::skip_variant(&cfg));
@@ -504,6 +510,10 @@ pub fn run() {
             list_running_apps,
             get_last_frontmost_app,
             get_vocabulary,
+            get_hold_to_talk,
+            set_hold_to_talk,
+            get_keep_clipboard,
+            set_keep_clipboard,
             set_vocabulary,
             recording::get_vocabulary_origins,
             project::get_project_names_enabled,
@@ -548,6 +558,7 @@ pub fn run() {
             pockets::ocr_clipboard_entry,
             pockets::quick_look_clipboard_entry,
             popup::set_keep_images,
+            popup::set_compress_images,
             popup::stop_voice_command,
             popup::set_ai_tagging,
             popup::set_agent_clipboard,
@@ -666,6 +677,8 @@ pub fn run() {
             agents::get_agent_reply_shortcut,
             agents::get_agent_reply_shortcut_error,
             agents::set_agent_reply_shortcut,
+            discard::get_esc_passes_through,
+            discard::set_esc_passes_through,
             discard::pause_dictation,
             discard::resume_dictation,
             discard::delete_dictation,
@@ -690,6 +703,7 @@ pub fn run() {
             meeting::open_meeting,
             meeting::delete_meeting,
             meeting::transcribe_meeting,
+            meeting::transcribe_audio_file,
             meeting::get_meeting_speakers,
             meeting::set_meeting_speakers,
             meeting::get_meeting_auto_detect,
@@ -761,10 +775,20 @@ pub fn run() {
                 let _ = status_app.emit("audio-device-status", status);
             });
 
-            let model_id = saved_config
-                .active_model
-                .clone()
-                .unwrap_or_else(|| models::default_model_id().to_string());
+            std::thread::spawn(sounds_like::warm);
+            let downloaded = |id: &str| models::resolve_model_path(app.handle(), id).is_some();
+            let mut model_id =
+                models::startup_model_id(saved_config.active_model.as_deref(), downloaded);
+            // Recorded once, so a later download doesn't change which model
+            // starts. Not over a config that couldn't be read.
+            if saved_config.active_model.is_none() && config::safe_to_overwrite(app.handle()) {
+                let pinned = config::update(app.handle(), |cfg| {
+                    model_id = models::pin_startup_model(cfg, downloaded);
+                });
+                if let Err(err) = pinned {
+                    applog!("models: couldn't save the startup model: {err}");
+                }
+            }
             let model_path = models::resolve_model_path(app.handle(), &model_id)
                 .or_else(|| models::model_path(app.handle(), &model_id).ok())
                 .unwrap_or_default();
@@ -794,6 +818,7 @@ pub fn run() {
             paste::set_before_typing(move || prompter::release_keyboard(&typing));
             app.manage(cli_server::CliState::default());
             jargon::init(app.handle());
+            meeting::clear_unfinished_imports(app.handle());
             cli_server::start(app.handle());
             if saved_config.ambient_enabled {
                 if let Err(err) = ambient::start(app.handle()) {
