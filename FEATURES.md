@@ -422,6 +422,19 @@ built yet.
   mic, and both are refused while one is being read.
 - **Not hidden from screen sharing** — macOS 15 and later capture it with
   the rest of the screen. Share a single window to keep it private.
+- **Checklist mode** — one point per line instead of a script; each is
+  struck through once you've covered it, in any order, with a count. With
+  a local model set up (the one used for refinement) it judges phrase by
+  phrase whether you actually said something about a point, so naming it,
+  putting it off or asking about it doesn't count. Without one, or if it
+  isn't answering, keywords are matched; `[words]` after a point help.
+  Click an item to tick or untick it; the arrows and Page Up/Down tick the
+  next or take the last tick off. Nothing unticks itself. It counts what
+  you say, not others on a call.
+- **How good the judging is** — on 27 short samples `qwen3.5:4b` found 11
+  of 15 covered points and wrongly ticked none. The wording of the check was
+  chosen against most of those samples, so expect worse on your own talk.
+  A 1B model ticks many things that weren't covered.
 
 ## Widget & Settings UI
 

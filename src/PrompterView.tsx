@@ -1,5 +1,6 @@
 // The prompter panel: the script with what's been read dimmed and the next
 // word lit, kept scrolled so that word stays near the top (by the camera).
+// Or a checklist, with what's been covered struck through.
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -7,7 +8,12 @@ import { listen } from "@tauri-apps/api/event";
 import { applyTheme, type ThemeId } from "./theme";
 import type { PrompterAction, PrompterData, PrompterProgress } from "./prompter";
 
-const MODE_LABEL = { follow: "Following your words", voice: "Scrolls as you talk", steady: "Fixed speed" };
+const MODE_LABEL = {
+  follow: "Following your words",
+  voice: "Scrolls as you talk",
+  steady: "Fixed speed",
+  checklist: "Checklist",
+};
 
 const KEYS: Record<string, PrompterAction> = {
   " ": "toggle",
@@ -23,6 +29,10 @@ const KEYS: Record<string, PrompterAction> = {
 
 function control(action: PrompterAction) {
   invoke("prompter_control", { action }).catch(console.error);
+}
+
+function jump(position: number) {
+  invoke("prompter_jump", { position }).catch(console.error);
 }
 
 function Button({ label, action, children }: { label: string; action: PrompterAction; children: string }) {
@@ -73,6 +83,7 @@ export default function PrompterView() {
 
   const position = data?.position;
   const tokens = data?.tokens;
+  const ticked = data?.ticked.length;
   useEffect(() => {
     const box = scroller.current;
     if (!box) return;
@@ -80,14 +91,17 @@ export default function PrompterView() {
     // One line of what was just read stays above the next word.
     const top = word ? word.offsetTop - word.offsetHeight : box.scrollHeight;
     box.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-  }, [position, tokens]);
+  }, [position, tokens, ticked]);
 
   if (!data) return null;
   const { settings, paused } = data;
   const last = data.tokens.length - 1;
   const page = data.tokens[Math.min(data.position, last)]?.page ?? 0;
   const pages = (data.tokens[last]?.page ?? 0) + 1;
-  const done = data.tokens.length > 0 && data.position >= data.tokens.length;
+  const listing = data.items.length > 0;
+  const next = data.items.findIndex((_, i) => !data.ticked.includes(i));
+  const done = listing ? next < 0 : data.tokens.length > 0 && data.position >= data.tokens.length;
+  const status = done ? "Done" : listing ? `${data.ticked.length} of ${data.items.length}` : MODE_LABEL[settings.mode];
   const shape = settings.placement === "notch" ? "rounded-b-3xl" : settings.placement === "floating" ? "rounded-2xl" : "";
 
   return (
@@ -104,7 +118,39 @@ export default function PrompterView() {
         style={{ fontSize: settings.font_size, lineHeight: 1.4 }}
         aria-label="Script"
       >
-        {data.tokens.length === 0 && <p className="text-white/50">Add a script in Settings → Prompter.</p>}
+        {!listing && data.tokens.length === 0 && (
+          <p className="text-white/50">Add a script or a checklist in Settings → Prompter.</p>
+        )}
+        {listing && (
+          <ul className="text-left">
+            {data.items.map((item, i) => {
+              const covered = data.ticked.includes(i);
+              return (
+                <li key={i}>
+                  <button
+                    type="button"
+                    aria-pressed={covered}
+                    className="flex w-full items-baseline gap-2 text-left"
+                    // Keeps focus off the item, so Space stays play/pause.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => jump(i)}
+                  >
+                    <span aria-hidden className={covered ? "text-success" : "text-white/35"}>
+                      {covered ? "✓" : "○"}
+                    </span>
+                    <span
+                      ref={i === next ? current : undefined}
+                      aria-current={i === next ? "true" : undefined}
+                      className={covered ? "text-white/35 line-through" : i === next ? "text-(--dw-accent-bright)" : ""}
+                    >
+                      {item}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {data.tokens.map((token, i) => {
           if (token.page !== page) return null;
           const isNext = i === data.position;
@@ -123,7 +169,7 @@ export default function PrompterView() {
                   token.cue ? "italic text-white/45" : read ? "text-white/30" : "",
                   isNext ? "text-(--dw-accent-bright)" : "",
                 ].join(" ")}
-                onClick={() => invoke("prompter_jump", { position: i }).catch(console.error)}
+                onClick={() => jump(i)}
               >
                 {token.text}
               </span>{" "}
@@ -145,13 +191,13 @@ export default function PrompterView() {
           paused ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"
         }`}
       >
-        <span className="absolute left-4 bottom-2.5 text-xs text-white/50">{done ? "Done" : MODE_LABEL[settings.mode]}</span>
-        <Button label="Start from the top" action="restart">⏮</Button>
-        <Button label="Back a sentence" action="back">‹</Button>
+        <span className="absolute left-4 bottom-2.5 text-xs text-white/50">{status}</span>
+        <Button label={listing ? "Untick everything" : "Start from the top"} action="restart">⏮</Button>
+        <Button label={listing ? "Untick the last" : "Back a sentence"} action="back">‹</Button>
         <Button label={paused ? "Start" : "Pause"} action="toggle">
           {paused ? "▶ Start" : "❚❚"}
         </Button>
-        <Button label="Forward a sentence" action="forward">›</Button>
+        <Button label={listing ? "Tick the next" : "Forward a sentence"} action="forward">›</Button>
         {pages > 1 && (
           <>
             <Button label="Previous page" action="previous_page">«</Button>
@@ -165,6 +211,11 @@ export default function PrompterView() {
           <Button label="Close prompter" action="close">✕</Button>
         </span>
       </div>
+      {listing && data.checking && (
+        <span className="absolute left-3 top-2 max-w-48 truncate text-[10px] text-white/45" title={data.checking}>
+          {data.checking}
+        </span>
+      )}
       {!paused && settings.mode !== "steady" && (
         <span
           aria-label={data.speaking ? "Hearing you" : "Microphone on"}
