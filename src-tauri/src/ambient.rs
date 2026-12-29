@@ -280,13 +280,14 @@ fn run_worker(
 
         let Some(chunk) = chunk else { continue };
 
-        // Push-to-talk or enrollment owns the mic, or a call is going on:
-        // ignore what we hear and start clean afterwards rather than
+        // Push-to-talk or enrollment owns the mic, a call is going on, or a
+        // script is being read to the prompter: ignore what we hear and start clean afterwards rather than
         // splicing across the gap.
         let busy = !matches!(
             app.state::<RecordingState>().capture.state(),
             CaptureState::Idle
-        ) || state.phase() == AmbientPhase::Paused;
+        ) || state.phase() == AmbientPhase::Paused
+            || crate::prompter::is_listening(app);
         if busy {
             if !paused_for_capture {
                 vad.reset();

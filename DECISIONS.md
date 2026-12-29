@@ -10,3 +10,8 @@
 | 2026-12-28 | Esc closes a recording outright only if it is under 1.5 s old, or up to 30 s with no speech detected | Nothing worth asking about; anything with words in it still pauses first | Close on a duration rule alone; always pause |
 | 2026-12-28 | Esc still passes through to the front app by default, with a setting to stop that | Keeps current behaviour; the setting covers apps where Esc interrupts something | Consume Esc by default, as dedicated recorders do |
 | 2026-12-28 | In terminal modes, vocabulary correction never changes capitals alone | `cd api` must not become `cd API`; spacing and spelling fixes still apply | Same rule everywhere (breaks commands); no casing fixes at all |
+| 2026-12-28 | Prompter rewritten in Rust/React from Textream's idea | Reuses our mic, VAD, Whisper and panel code on every supported macOS | Vendoring the Swift app (SwiftUI/AppKit app, not a library) |
+| 2026-12-28 | Follow mode aligns a rolling 4 s window with the Whisper preview pass, decoding bounded (no temperature retries) | Measured 150-300 ms per pass on Base; unbounded retries stalled one pass 11.6 s | One growing transcript (Textream's way), Apple streaming recognition (macOS 26 only), a new streaming model |
+| 2026-12-28 | The script is never put in Whisper's prompt | The recognizer would "hear" lines not yet said | Prompting with upcoming words |
+| 2026-12-28 | Scripts from the CLI or MCP load paused and never replace one being read | Nothing outside the app may start the mic | A `mouthpiece://` link that starts reading |
+| 2026-12-28 | No "hidden from screen share" option | macOS 15+ ignores window content protection for ScreenCaptureKit | A toggle that would not work |

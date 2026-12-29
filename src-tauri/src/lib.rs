@@ -55,6 +55,8 @@ mod pockets;
 mod popup;
 mod privacy;
 mod project;
+mod prompter;
+mod prompter_script;
 mod punctuation;
 mod readiness;
 mod recording;
@@ -475,6 +477,11 @@ pub fn run() {
             ambient::get_ambient_enabled,
             ambient::set_ambient_enabled,
             ambient::get_ambient_phase,
+            prompter::get_prompter,
+            prompter::set_prompter_settings,
+            prompter::prompter_load,
+            prompter::prompter_control,
+            prompter::prompter_jump,
             open_settings,
             open_meeting_in_settings,
             take_settings_navigation,
@@ -805,6 +812,9 @@ pub fn run() {
             app.manage(voice_isolation);
 
             app.manage(ambient::AmbientState::new());
+            app.manage(prompter::PrompterState::default());
+            let typing = app.handle().clone();
+            paste::set_before_typing(move || prompter::release_keyboard(&typing));
             app.manage(cli_server::CliState::default());
             jargon::init(app.handle());
             meeting::clear_unfinished_imports(app.handle());

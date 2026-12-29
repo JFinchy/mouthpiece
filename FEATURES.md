@@ -410,6 +410,33 @@ built yet.
   button that runs your configured local LLM to attach grounded **Summary, Key
   points, and Action items** notes to the Markdown file.
 
+## Prompter (2026-12-28)
+
+- **Read a script while looking at the camera** — Settings → Prompter
+  takes pasted text or a `.md`/`.txt` file and shows it in a black panel
+  under the notch, or floating, or full screen. What you've read dims, the
+  next word is lit and stays near the top. `[square brackets]` and
+  headings are cues that aren't read; a `---` line starts a new page.
+- **Three ways to scroll** — follow your words (a few seconds of speech at
+  a time through your Whisper model, matched against the script, so asides
+  don't move it and a skipped section is found again), scroll only while
+  you talk (speech detection, no transcription), or a fixed speed with the
+  mic off. "Only my voice" ignores other people once you've enrolled.
+- **Controls** — Start/Pause, back or forward a sentence, pages, restart,
+  click a word to jump there; Space, arrows, Page Up/Down (presentation
+  remotes), Home and Esc once the panel has been clicked. It doesn't take
+  the keyboard from the app in front until you click it.
+- **Private by default** — the mic is attached only while it's running,
+  and the script is never written to the log. Dictating meanwhile works
+  and never moves the script; always-on listening ignores audio while the
+  prompter is listening.
+- **From a terminal or an agent** — `mouthpiece prompt script.md` (or `-`
+  for stdin, `--close` to put it away) and the MCP tool `show_script`.
+  Both load the script paused, so nothing outside the app can start the
+  mic, and both are refused while one is being read.
+- **Not hidden from screen sharing** — macOS 15 and later capture it with
+  the rest of the screen. Share a single window to keep it private.
+
 ## Widget & Settings UI
 
 - **Pause, then resume, transcribe or delete** — Esc while recording (or

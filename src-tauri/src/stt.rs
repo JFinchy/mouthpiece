@@ -302,7 +302,7 @@ impl WhisperEngine {
         context: &str,
         on_progress: &(dyn Fn(u8) + Sync),
     ) -> Result<String, String> {
-        self.transcribe(samples, model_override, context, on_progress, false)
+        self.transcribe(samples, model_override, context, on_progress, Pass::Full)
     }
 
     /// A quick, lower-fidelity pass for the live preview of a phrase that's
@@ -316,7 +316,19 @@ impl WhisperEngine {
         model_override: Option<(String, PathBuf)>,
         context: &str,
     ) -> Result<String, String> {
-        self.transcribe(samples, model_override, context, &|_| {}, true)
+        self.transcribe(samples, model_override, context, &|_| {}, Pass::Preview)
+    }
+
+    /// The prompter's pass over a few seconds of speech: a preview whose
+    /// decoding is bounded. Whisper otherwise retries a repetitive guess at
+    /// rising temperatures, which can take many seconds, and the script
+    /// stops following while it does.
+    pub fn transcribe_for_prompter(
+        &self,
+        samples: &[f32],
+        model_override: Option<(String, PathBuf)>,
+    ) -> Result<String, String> {
+        self.transcribe(samples, model_override, "", &|_| {}, Pass::Bounded)
     }
 
     fn transcribe(
@@ -325,8 +337,9 @@ impl WhisperEngine {
         model_override: Option<(String, PathBuf)>,
         context: &str,
         on_progress: &(dyn Fn(u8) + Sync),
-        quick: bool,
+        pass: Pass,
     ) -> Result<String, String> {
+        let quick = pass != Pass::Full;
         let model_id = match model_override {
             Some((id, path)) => {
                 self.model_paths.lock().unwrap().insert(id.clone(), path);
@@ -412,6 +425,16 @@ impl WhisperEngine {
         params.set_n_threads(num_cpus());
         if quick {
             params.set_audio_ctx(preview_audio_ctx(samples.len()));
+            if pass == Pass::Bounded {
+                // Cut close to the clip's length, Whisper is prone to
+                // looping on a sentence; with no retries to recover, it
+                // gets about ten seconds of context instead.
+                params.set_audio_ctx(preview_audio_ctx(samples.len()).max(512));
+                params.set_temperature_inc(0.0);
+                // Far more than a few seconds of speech can need.
+                params.set_max_tokens(64);
+                params.set_single_segment(true);
+            }
         } else {
             WHISPER_PROGRESS.store(0, std::sync::atomic::Ordering::Relaxed);
             params.set_progress_callback_safe(|percent: i32| {
@@ -466,6 +489,13 @@ impl WhisperEngine {
             current.map_or(measured, |c| c * 0.7 + measured * 0.3),
         );
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    Full,
+    Preview,
+    Bounded,
 }
 
 /// Runs `work`, reporting progress (each value once) from the time-based

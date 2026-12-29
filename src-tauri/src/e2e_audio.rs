@@ -1395,3 +1395,108 @@ fn long_dictation_chunks_all_transcribe() {
     println!("{} chunks, failures: {failures:?}", texts.len());
     assert!(failures.is_empty(), "{failures:?}");
 }
+
+/// The prompter's follow mode end to end: spoken audio through Silero, the
+/// rolling speech window, the quick Whisper pass and the script aligner,
+/// with recognition time accounted for. Sentences are synthesized one at a
+/// time, so it's known when each ended and how far the highlight trails.
+#[test]
+#[ignore = "needs macOS `say` and a Whisper model; run with `bun run test:audio`"]
+fn prompter_follows_a_script_read_aloud() {
+    let model = model_path();
+    assert!(model.exists(), "no Whisper model at {}", model.display());
+    let vad_model = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/silero_vad.onnx");
+    let sentences = [
+        "Thanks for joining, today I want to show you the new prompter.",
+        "It sits just under the camera, so you keep looking at the people you are talking to.",
+        "As you read, it listens and moves the highlight along with your words.",
+        "Nothing you say leaves your Mac, because the speech model runs locally.",
+        "If you stop to answer a question, it waits for you.",
+        "Then you carry on reading from exactly where you left off.",
+    ];
+    let dir = std::env::temp_dir().join(format!("dw-audio-prompter-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut recording = Vec::new();
+    let mut ends = Vec::new();
+    for (i, sentence) in sentences.iter().enumerate() {
+        let wav = dir.join(format!("{i}.wav"));
+        speak(sentence, &wav).unwrap();
+        recording.extend(crate::stt::load_samples_16k_mono(&wav).unwrap());
+        ends.push(recording.len() as f32 / 16_000.0);
+        // An unscripted pause after the fifth sentence.
+        let pause = if i == 4 { 4 * 16_000 } else { 8_000 };
+        recording.extend(std::iter::repeat_n(0.0f32, pause));
+    }
+    let script = crate::prompter_script::Script::parse(&sentences.join(" ")).unwrap();
+
+    let engine = WhisperEngine::new("e2e".into(), model);
+    engine.ensure_loaded().expect("model failed to load");
+    let vad = crate::live::vad_from_model(&vad_model).expect("VAD failed to load");
+    let mut window = crate::prompter::SpeechWindow::default();
+    let mut position = 0;
+    let mut waiting: Vec<(Vec<f32>, bool)> = Vec::new();
+    // Simulated time the recognizer is free, and the move it will deliver.
+    let mut busy_until = 0.0f32;
+    let mut reached: Vec<Option<f32>> = vec![None; sentences.len()];
+    let sentence_end: Vec<usize> = sentences
+        .iter()
+        .scan(0, |total, s| {
+            *total += s.split_whitespace().count();
+            Some(*total)
+        })
+        .collect();
+    let mut passes = Vec::new();
+    for (i, frame) in recording.chunks_exact(512).enumerate() {
+        let now = (i + 1) as f32 * 0.032;
+        vad.accept_waveform(frame);
+        waiting.push((frame.to_vec(), vad.detected()));
+        vad.clear();
+        if now < busy_until {
+            continue;
+        }
+        for (frame, speech) in waiting.drain(..) {
+            window.push(&frame, speech);
+        }
+        let Some(clip) = window.take() else { continue };
+        let started = Instant::now();
+        let heard = engine.transcribe_for_prompter(clip, None).unwrap();
+        let took = started.elapsed().as_secs_f32();
+        passes.push(took);
+        busy_until = now + took;
+        if let Some(next) = script.follow(position, &crate::stt::strip_non_speech(&heard)) {
+            position = next;
+            for (at, &end) in reached.iter_mut().zip(&sentence_end) {
+                // Within a word of the end counts: the last word is
+                // often still being recognized when the next begins.
+                if at.is_none() && position + 1 >= end {
+                    *at = Some(busy_until);
+                }
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    passes.sort_by(f32::total_cmp);
+    println!(
+        "\nprompter: {} passes, median {:.0}ms, slowest {:.0}ms; reached {position} of {} words",
+        passes.len(),
+        passes[passes.len() / 2] * 1000.0,
+        passes[passes.len() - 1] * 1000.0,
+        script.tokens.len()
+    );
+    for (i, (at, end)) in reached.iter().zip(&ends).enumerate() {
+        match at {
+            Some(at) => println!(
+                "  sentence {}: highlight {:+.1}s after it ended",
+                i + 1,
+                at - end
+            ),
+            None => println!("  sentence {}: never reached", i + 1),
+        }
+    }
+    assert_eq!(position, script.tokens.len(), "should finish the script");
+    for (at, end) in reached.iter().zip(&ends) {
+        let lag = at.expect("every sentence should be reached") - end;
+        assert!(lag < 2.0, "highlight trailed by {lag:.1}s");
+    }
+}

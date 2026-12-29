@@ -9,6 +9,7 @@
 // command the UI sent.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
+import type { PrompterData } from "../prompter";
 
 type Json = unknown;
 type Call = { cmd: string; args: Record<string, Json> | undefined };
@@ -28,6 +29,8 @@ const PASTE_EDITS = [
 ];
 
 export type Scenario = {
+  /// A script already in the prompter when the page loads.
+  script?: string;
   readiness?: { id: string; level: "ok" | "warn" | "error"; title: string; detail: string; fix: string | null }[];
   devices?: string[];
   /// The speech model in use, downloaded or not. Base by default.
@@ -300,7 +303,69 @@ export function installMockBackend() {
     return null;
   };
 
+  // Stands in for `prompter.rs`: whitespace tokens, no audio. Tests move
+  // the highlight by emitting `prompter-progress`.
+  const prompter: PrompterData = {
+    tokens: [],
+    position: 0,
+    paused: true,
+    speaking: false,
+    error: null,
+    inset: 38,
+    voice_enrolled: false,
+    settings: { mode: "follow", placement: "notch", words_per_minute: 140, font_size: 24, only_my_voice: false },
+  };
+  const loadScript = (text: string) => {
+    let page = 0;
+    prompter.tokens = text.split("\n").flatMap((line) => {
+      if (line.trim() === "---") {
+        page += 1;
+        return [];
+      }
+      return line
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((word, i) => ({
+          text: word,
+          cue: /^\[.*\]$/.test(word),
+          heading: false,
+          break: (i === 0 ? "line" : "none") as "line" | "none",
+          page,
+        }));
+    });
+    prompter.position = 0;
+    prompter.paused = true;
+  };
+  if (scenario.script) loadScript(scenario.script);
+  const progressed = () => {
+    const { position, paused, speaking, error } = prompter;
+    void emit("prompter-progress", { position, paused, speaking, error });
+  };
+
   const handlers: Record<string, (args: Record<string, Json>) => Json> = {
+    // prompter
+    get_prompter: () => structuredClone(prompter),
+    set_prompter_settings: (args) => {
+      prompter.settings = args.settings as PrompterData["settings"];
+      void emit("prompter-loaded", null);
+      return null;
+    },
+    prompter_load: (args) => {
+      loadScript(String(args.text));
+      void emit("prompter-loaded", null);
+      return null;
+    },
+    prompter_control: (args) => {
+      if (args.action === "toggle") prompter.paused = !prompter.paused;
+      if (args.action === "restart") prompter.position = 0;
+      progressed();
+      return null;
+    },
+    prompter_jump: (args) => {
+      prompter.position = Number(args.position);
+      progressed();
+      return null;
+    },
     // readiness + recording
     get_readiness: () => state.readiness,
     open_accessibility_settings: () => null,
