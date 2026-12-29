@@ -9,6 +9,7 @@
 // command the UI sent.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
+import type { PrompterData } from "../prompter";
 
 type Json = unknown;
 type Call = { cmd: string; args: Record<string, Json> | undefined };
@@ -28,8 +29,12 @@ const PASTE_EDITS = [
 ];
 
 export type Scenario = {
+  /// A script already in the prompter when the page loads.
+  script?: string;
   readiness?: { id: string; level: "ok" | "warn" | "error"; title: string; detail: string; fix: string | null }[];
   devices?: string[];
+  /// The speech model in use, downloaded or not. Base by default.
+  activeModel?: string;
   deviceStatus?: Json;
   /// How long `set_input_device` takes to report the new mic, like a real
   /// device switch (seconds for an iPhone mic). 0 (the default) is instant.
@@ -186,7 +191,7 @@ function initialState(scenario: Scenario) {
     activePocket: 1,
     delimiter: "\n\n",
     pockets: [] as { id: number; name: string; delimiter: string; items: string[] }[],
-    popup: { enabled: true, keep_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
+    popup: { enabled: true, keep_images: false, compress_images: false, ai_tagging: false, agent_clipboard: false, shortcut: { meta: false, ctrl: false, alt: true, shift: false, code: "KeyV" }, shortcut_error: null as string | null },
     ocr: {
       max_edge: 2560,
       auto_ocr: false,
@@ -200,6 +205,9 @@ function initialState(scenario: Scenario) {
     logTranscripts: false,
     copyOnly: false,
     pressEnter: false,
+    holdToTalk: true,
+    escPasses: true,
+    keepClipboard: false,
     isolatedVoice: false,
     liveTranscribe: true,
     ambient: false,
@@ -255,7 +263,7 @@ function initialState(scenario: Scenario) {
       { id: "small.en", label: "Small (English) — more accurate, slower", size_mb: 190, downloaded: false, active: false },
       { id: "cohere-nano", label: "Cohere Nano (English) — most accurate, fast", size_mb: 528, downloaded: false, active: false, system: false },
       { id: "apple", label: "Apple Speech — built into macOS, fastest", size_mb: 0, downloaded: false, active: false, system: true },
-    ],
+    ].map((m) => (scenario.activeModel ? { ...m, active: m.id === scenario.activeModel } : m)),
     history: [
       { timestamp_ms: Date.now() - 60_000, text: "Look at @recording.rs and fix the crash", app_name: "Terminal", mode: "Cli", summary: null },
       { timestamp_ms: Date.now() - 3_600_000, text: "Let's meet at three.", app_name: "Slack", mode: "Casual", summary: null, original_text: "um let's meet at three" },
@@ -295,7 +303,69 @@ export function installMockBackend() {
     return null;
   };
 
+  // Stands in for `prompter.rs`: whitespace tokens, no audio. Tests move
+  // the highlight by emitting `prompter-progress`.
+  const prompter: PrompterData = {
+    tokens: [],
+    position: 0,
+    paused: true,
+    speaking: false,
+    error: null,
+    inset: 38,
+    voice_enrolled: false,
+    settings: { mode: "follow", placement: "notch", words_per_minute: 140, font_size: 24, only_my_voice: false },
+  };
+  const loadScript = (text: string) => {
+    let page = 0;
+    prompter.tokens = text.split("\n").flatMap((line) => {
+      if (line.trim() === "---") {
+        page += 1;
+        return [];
+      }
+      return line
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((word, i) => ({
+          text: word,
+          cue: /^\[.*\]$/.test(word),
+          heading: false,
+          break: (i === 0 ? "line" : "none") as "line" | "none",
+          page,
+        }));
+    });
+    prompter.position = 0;
+    prompter.paused = true;
+  };
+  if (scenario.script) loadScript(scenario.script);
+  const progressed = () => {
+    const { position, paused, speaking, error } = prompter;
+    void emit("prompter-progress", { position, paused, speaking, error });
+  };
+
   const handlers: Record<string, (args: Record<string, Json>) => Json> = {
+    // prompter
+    get_prompter: () => structuredClone(prompter),
+    set_prompter_settings: (args) => {
+      prompter.settings = args.settings as PrompterData["settings"];
+      void emit("prompter-loaded", null);
+      return null;
+    },
+    prompter_load: (args) => {
+      loadScript(String(args.text));
+      void emit("prompter-loaded", null);
+      return null;
+    },
+    prompter_control: (args) => {
+      if (args.action === "toggle") prompter.paused = !prompter.paused;
+      if (args.action === "restart") prompter.position = 0;
+      progressed();
+      return null;
+    },
+    prompter_jump: (args) => {
+      prompter.position = Number(args.position);
+      progressed();
+      return null;
+    },
     // readiness + recording
     get_readiness: () => state.readiness,
     open_accessibility_settings: () => null,
@@ -407,6 +477,12 @@ export function installMockBackend() {
     set_double_tap_enabled: setter("doubleTap", "enabled"),
     get_copy_only: () => state.copyOnly,
     set_copy_only: setter("copyOnly", "enabled"),
+    get_keep_clipboard: () => state.keepClipboard,
+    set_keep_clipboard: setter("keepClipboard", "enabled"),
+    get_esc_passes_through: () => state.escPasses,
+    set_esc_passes_through: setter("escPasses", "enabled"),
+    get_hold_to_talk: () => state.holdToTalk,
+    set_hold_to_talk: setter("holdToTalk", "enabled"),
     get_press_enter_enabled: () => state.pressEnter,
     set_press_enter_enabled: setter("pressEnter", "enabled"),
     get_isolated_voice_enabled: () => state.isolatedVoice,
@@ -862,6 +938,7 @@ export function installMockBackend() {
       void emit("meeting-changed", state.meetingStatus);
       return null;
     },
+    transcribe_audio_file: () => true,
     get_meeting_speakers: () => state.meetingSpeakers,
     set_meeting_speakers: (args) => {
       state.meetingSpeakers = Number(args.speakers);
@@ -1039,6 +1116,10 @@ export function installMockBackend() {
     },
     use_clipboard_entry: () => {
       if (historyLocked()) throw "History is locked.";
+      return null;
+    },
+    set_compress_images: (args) => {
+      state.popup.compress_images = Boolean(args.enabled);
       return null;
     },
     set_keep_images: (args) => {

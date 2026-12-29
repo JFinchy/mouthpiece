@@ -8,14 +8,17 @@ built yet.
 ## Core dictation loop
 
 - **Push-to-talk global hotkey**, configurable from Settings, persists
-  across restarts. Uses Carbon's `RegisterEventHotKey` so it works without
+  across restarts. Holding it for half a second or more records until you let
+  go; a tap records until the next press (Settings → Dictation turns holding
+  off). Uses Carbon's `RegisterEventHotKey` so it works without
   Accessibility permission — only pasting the result needs that.
 - **Double-tap Fn to start/stop recording** — an opt-in alternative to the
   hotkey above, matching macOS's own "press Fn twice" dictation gesture.
   Off by default (needs macOS's Input Monitoring permission, a separate
   grant from Accessibility); runs alongside the hotkey rather than
   replacing it.
-- **Local speech-to-text** via whisper.cpp with Metal acceleration.
+- **Local speech-to-text** with Metal acceleration. Cohere Nano is the default
+  for new installs; an install already using Whisper keeps it.
   Tiny/Base/Small (English) models selectable and downloadable from
   Settings, with per-model download progress.
 - **Apple Speech** (2026-12-09): on macOS 26 and later, macOS's own
@@ -127,6 +130,17 @@ built yet.
   `mod.rs`) and ordinary prose are left as spoken. Off for Casual modes
   and literal shell commands. Settings, Vocabulary has the toggle and the
   detected project.
+- **Keep my clipboard** (opt-in) — whatever you had copied, text, files or
+  images, is back 1.5 s after a dictation pastes, unless you copied something
+  else meanwhile. Passwords and other devices' copies aren't restored.
+- **Vocabulary spelled right without a prompt** — "Tan Stack" becomes
+  TanStack and "Superbase" becomes Supabase when the term is in your
+  vocabulary. Ordinary words are never rewritten, so "Versal" for Vercel
+  still needs a replacement rule. In a terminal a word's capitals are left as
+  heard, so `cd api` stays lowercase.
+- **Transcribe a file** — Settings → Meetings turns an audio or video file
+  into a transcript split by speaker, like a meeting. Up to 2.5 hours, the
+  same limit as a live meeting.
 - **Deliver as paste or copy-only** — the transcript is copied to the
   clipboard and a simulated Cmd+V pastes it at the active cursor by
   default; a "copy only" toggle skips the simulated keystroke entirely
@@ -396,6 +410,33 @@ built yet.
   button that runs your configured local LLM to attach grounded **Summary, Key
   points, and Action items** notes to the Markdown file.
 
+## Prompter (2026-12-28)
+
+- **Read a script while looking at the camera** — Settings → Prompter
+  takes pasted text or a `.md`/`.txt` file and shows it in a black panel
+  under the notch, or floating, or full screen. What you've read dims, the
+  next word is lit and stays near the top. `[square brackets]` and
+  headings are cues that aren't read; a `---` line starts a new page.
+- **Three ways to scroll** — follow your words (a few seconds of speech at
+  a time through your Whisper model, matched against the script, so asides
+  don't move it and a skipped section is found again), scroll only while
+  you talk (speech detection, no transcription), or a fixed speed with the
+  mic off. "Only my voice" ignores other people once you've enrolled.
+- **Controls** — Start/Pause, back or forward a sentence, pages, restart,
+  click a word to jump there; Space, arrows, Page Up/Down (presentation
+  remotes), Home and Esc once the panel has been clicked. It doesn't take
+  the keyboard from the app in front until you click it.
+- **Private by default** — the mic is attached only while it's running,
+  and the script is never written to the log. Dictating meanwhile works
+  and never moves the script; always-on listening ignores audio while the
+  prompter is listening.
+- **From a terminal or an agent** — `mouthpiece prompt script.md` (or `-`
+  for stdin, `--close` to put it away) and the MCP tool `show_script`.
+  Both load the script paused, so nothing outside the app can start the
+  mic, and both are refused while one is being read.
+- **Not hidden from screen sharing** — macOS 15 and later capture it with
+  the rest of the screen. Share a single window to keep it private.
+
 ## Widget & Settings UI
 
 - **Pause, then resume, transcribe or delete** — Esc while recording (or
@@ -404,9 +445,11 @@ built yet.
   was said, Esc again deletes it, Resume keeps recording. Detailed and
   Live caption spell the keys out; Pill and Notch use icons with the keys
   in their tooltips; Minimal's dot turns amber and clicking it transcribes.
-  Esc is a global hotkey only while recording (not while transcribing),
-  and every press is passed on to the app in front, so Mouthpiece never
-  takes Esc away from another app. Not registered at all if the dictation
+  A recording with nothing to lose closes on the first Esc instead: one
+  under 1.5 s old, or up to 30 s with nobody speaking. Esc is a global
+  hotkey only while recording (not while transcribing). Each press is passed
+  on to the app in front unless "Pass Esc on" is off (Settings → Dictation).
+  Not registered at all if the dictation
   hotkey itself uses Esc. The widget's ✕ while transcribing or refining
   cancels the paste and copies the text to the clipboard instead
   (`discard.rs`).
@@ -706,3 +749,4 @@ Found by running real speech through Whisper in the audio e2e suite:
   a new sentence, and a trailing-off "..." becomes a period. Saying
   "ellipsis" or "em dash" still inserts one; `--flags` and hyphenated
   words are left alone.
+- **Smaller screenshots:** an opt-in setting shrinks a copied image and puts the smaller PNG back on the clipboard, usually within half a second. Screenshots drop to 256 colors only when that doesn't visibly change them; otherwise they're repacked losslessly. Copies that also carry text or a link are left alone. Needs Clipboard history.

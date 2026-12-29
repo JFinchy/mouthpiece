@@ -150,6 +150,9 @@ pub struct AppConfig {
     /// `live.rs`. On by default; off restores whole-recording transcription.
     #[serde(default = "default_true")]
     pub live_transcribe_enabled: bool,
+    /// How the prompter scrolls and where it sits (see `prompter.rs`).
+    #[serde(default)]
+    pub prompter: crate::prompter::Settings,
     /// Whether a voice profile has been enrolled (see `voice_isolation.rs`).
     /// Mirrors whether `voice_profile.json` exists on disk; kept in config
     /// too so callers don't need filesystem access just to check status.
@@ -176,6 +179,17 @@ pub struct AppConfig {
     /// just working out of the box like the other punctuation commands.
     #[serde(default)]
     pub press_enter_enabled: bool,
+    /// Releasing the hotkey after holding it ends the recording; a tap still
+    /// starts one that runs until the next press.
+    #[serde(default = "default_true")]
+    pub hold_to_talk: bool,
+    /// Give the clipboard back after a dictation pastes through it. Off by
+    /// default: on, the dictated text is no longer there to paste again.
+    #[serde(default)]
+    pub keep_clipboard: bool,
+    /// Whether an Esc that acts on a dictation also reaches the app in front.
+    #[serde(default = "default_true")]
+    pub esc_passes_through: bool,
     /// Skip LLM refinement when the transcript is already clean (see
     /// `pipeline::refinement_needed`). Refinement costs seconds per
     /// dictation and mostly returned the text unchanged. On by default.
@@ -238,6 +252,9 @@ pub struct AppConfig {
     /// checked for secrets.
     #[serde(default)]
     pub keep_images: bool,
+    /// Shrink copied pictures and put the smaller one back on the clipboard.
+    #[serde(default)]
+    pub compress_images: bool,
     /// Ask the local model to suggest tags for new clips.
     #[serde(default)]
     pub ai_tagging: bool,
@@ -330,10 +347,14 @@ impl Default for AppConfig {
             meeting_auto_detect: true,
             isolated_voice_enabled: false,
             live_transcribe_enabled: true,
+            prompter: Default::default(),
             voice_enrolled: false,
             webhook_url: None,
             theme: crate::theme::Theme::default(),
             press_enter_enabled: false,
+            hold_to_talk: true,
+            keep_clipboard: false,
+            esc_passes_through: true,
             llm_only_when_needed: true,
             ambient_enabled: false,
             snippets: crate::snippets::default_snippets(),
@@ -348,6 +369,7 @@ impl Default for AppConfig {
             clipboard_retention_days: crate::pockets::default_retention_days(),
             pocket_shortcut: None,
             keep_images: false,
+            compress_images: false,
             ai_tagging: false,
             agent_clipboard: false,
             popup_enabled: true,
@@ -422,13 +444,26 @@ pub fn load(app: &AppHandle) -> AppConfig {
     cfg
 }
 
+/// Whether writing the config can't destroy settings nobody has read: it
+/// reads, or there is none yet. For writes the user didn't ask for.
+pub fn safe_to_overwrite(app: &AppHandle) -> bool {
+    config_path(app).is_ok_and(|path| readable_or_absent(&path))
+}
+
+fn readable_or_absent(path: &Path) -> bool {
+    match std::fs::read(path) {
+        Ok(_) => true,
+        Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
 /// A missing file means a fresh install (defaults). A file that exists but
 /// won't parse is moved aside instead of ignored: every setter does
 /// load-modify-save, so silently returning defaults here meant the very
 /// next setting change overwrote the user's real config (modes,
 /// vocabulary, snippets, webhook) with defaults.
 fn load_from(path: &Path) -> AppConfig {
-    let contents = match std::fs::read_to_string(path) {
+    let contents = match std::fs::read(path) {
         Ok(contents) => contents,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return AppConfig::default(),
         Err(err) => {
@@ -436,7 +471,7 @@ fn load_from(path: &Path) -> AppConfig {
             return AppConfig::default();
         }
     };
-    match serde_json::from_str(&contents) {
+    match serde_json::from_slice(&contents) {
         Ok(cfg) => cfg,
         Err(err) => {
             let stamp = std::time::SystemTime::now()
@@ -652,6 +687,30 @@ mod tests {
             std::fs::read_to_string(aside[0].path()).unwrap(),
             "{ \"vocabulary\": [\"kub"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_config_that_isnt_text_is_moved_aside_too() {
+        let dir = scratch_dir("bytes");
+        let path = dir.join("config.json");
+        std::fs::write(&path, [b'{', 0xff, b'}']).unwrap();
+
+        let _ = load_from(&path);
+
+        assert!(!path.exists(), "damaged file should have been moved aside");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_config_that_cant_be_read_is_not_safe_to_overwrite() {
+        let dir = scratch_dir("unreadable");
+        assert!(readable_or_absent(&dir.join("config.json")), "new install");
+        std::fs::write(dir.join("config.json"), "{}").unwrap();
+        assert!(readable_or_absent(&dir.join("config.json")));
+        // A folder where the file should be: reading fails, and not as "missing".
+        assert!(!readable_or_absent(&dir));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -138,7 +138,7 @@ export function ModelsSection() {
             <li key={m.id} className="rounded-md bg-base-200 px-3 py-2 text-xs">
               <div className="flex items-center justify-between">
                 <div className="font-medium">{m.label}</div>
-                {m.active ? (
+                {m.active && m.downloaded ? (
                   <span className="badge badge-success badge-sm">Active</span>
                 ) : m.id in progress ? (
                   <span className="w-10 text-right opacity-70">{progress[m.id]}%</span>
@@ -169,8 +169,9 @@ export function ModelsSection() {
               )}
               {m.id === "cohere-nano" && (
                 <p className="mt-1.5 opacity-60">
-                  Cohere's open model, run on this Mac. Fewest mistakes on everyday speech and voice commands,
-                  but it ignores your vocabulary list, so uncommon names can come out spelled by ear.
+                  Cohere's open model, run on this Mac, and the default for new installs. Fewest mistakes on
+                  everyday speech and voice commands. It can't be told your vocabulary in advance, so only
+                  near-spellings are corrected afterwards.
                 </p>
               )}
             </li>

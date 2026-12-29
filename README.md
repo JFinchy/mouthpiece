@@ -1,8 +1,9 @@
 # Mouthpiece
 
-Private dictation for developers on Apple Silicon Macs. Hold a hotkey, talk,
-and the text lands at your cursor, formatted for the app you're in. Speech
-recognition runs on your Mac, so nothing you say leaves it.
+Private dictation for developers on Apple Silicon Macs. Hold a hotkey and talk
+(or tap it, talk, and tap again), and the text lands at your cursor, formatted
+for the app you're in. Speech recognition runs on your Mac, so nothing you say
+leaves it.
 
 ![The Mouthpiece widget transcribing speech live, then pasting it into a terminal coding agent](docs/media/demo.gif)
 
@@ -18,17 +19,25 @@ recognition runs on your Mac, so nothing you say leaves it.
   `error_response_handler`, and "meet at two, actually three" becomes
   "meet at three".
 - **Knows your vocabulary.** An editable list of dev terms (`kubectl`,
-  `JSON`, your project's own names) steers recognition, and a
-  `.mouthpiece.json` in a repo shares terms with your team.
+  `JSON`, your project's own names) steers Whisper, and fixes near-misses
+  from other speech models. A `.mouthpiece.json` in a repo shares terms with
+  your team.
 - **Works with coding agents.** Claude Code, Codex, Gemini CLI, OpenCode
   and Aider tell Mouthpiece when they're waiting; a reply shortcut sends
   your spoken answer to that agent's terminal. Agents can also ask *you*
   through an MCP server (`mouthpiece mcp`) and get a spoken answer back.
-- **Stays on your Mac.** whisper.cpp on Metal does the transcription.
-  Optional cleanup runs in a local LLM (Ollama, LM Studio). The only
-  network traffic is update checks and model downloads.
+- **Stays on your Mac.** [Cohere Transcribe 2
+  Nano](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf)
+  (Apache 2.0) does the transcription on Metal; Whisper and Apple's speech
+  model are there to choose instead. Optional cleanup runs in a local LLM
+  (Ollama, LM Studio). The only network traffic is update checks and model
+  downloads.
 - **Records meetings.** Captures your mic and the call's audio, then
-  writes a transcript split by speaker, made on your Mac.
+  writes a transcript split by speaker, made on your Mac. It transcribes
+  audio and video files the same way.
+- **Keeps a clipboard history.** A popup to search, tag and paste what you
+  copied, grouped Pockets, an encrypted Vault, text read from images, and
+  screenshots shrunk before you paste them. Off until you turn it on.
 - **Hands-free when you want it.** Say "Mouthpiece, …" and only your
   enrolled voice triggers it; Isolated Voice filters out people talking
   nearby.
@@ -53,7 +62,7 @@ when a transcript needs it, which keeps short dictations fast.
 ```mermaid
 flowchart LR
   K[Hotkey] --> A[Mic capture<br/>cpal]
-  A --> W[whisper.cpp<br/>on Metal]
+  A --> W[Speech model<br/>on Metal]
   W --> P[Formatting pipeline<br/>per-app modes, vocabulary]
   P -->|only if needed| L[Local LLM<br/>Ollama / LM Studio]
   P --> D[Paste at cursor]
@@ -65,8 +74,8 @@ flowchart LR
 
 ## Tech stack
 
-Rust · Tauri 2 · whisper.cpp (whisper-rs, Metal) · sherpa-onnx · React 19 ·
-TypeScript · Tailwind CSS · Playwright
+Rust · Tauri 2 · transcribe.cpp and whisper.cpp (Metal) · sherpa-onnx ·
+React 19 · TypeScript · Tailwind CSS · Playwright
 
 ## Getting started
 
@@ -82,7 +91,7 @@ and the Xcode command line tools:
 ```sh
 git clone https://github.com/JFinchy/mouthpiece && cd mouthpiece
 bun install
-./scripts/download-model.sh   # Whisper base.en, checksum-verified
+./scripts/download-model.sh   # a small Whisper model for development and tests
 bun run tauri dev             # the app, with hot reload
 bun run dev:mock              # just the UI in a browser, on a fake backend
 bun run test                  # typecheck, Rust tests and Playwright UI tests

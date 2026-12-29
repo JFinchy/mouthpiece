@@ -1,5 +1,6 @@
 use rdev::{simulate, EventType, Key};
-use std::{thread, time::Duration};
+use std::{sync::Mutex, thread, time::Duration};
+use tauri::AppHandle;
 
 const PASTE_SETTLE_BEFORE_ENTER: Duration = Duration::from_millis(150);
 
@@ -17,8 +18,11 @@ pub fn accessibility_trusted() -> bool {
 /// used by the "copy only" setting, and doesn't need Accessibility
 /// permission since it never sends a synthetic keystroke.
 pub fn copy_text(text: &str) -> Result<(), String> {
+    copy_generated(text).map(|_| ())
+}
+
+fn copy_generated(text: &str) -> Result<i64, String> {
     crate::pasteboard::write_generated_text(text, Some(crate::pasteboard::GENERATED_SOURCE))
-        .map(|_| ())
 }
 
 /// Native copy for Settings pages whose window may not own browser clipboard
@@ -34,6 +38,52 @@ pub fn copy_text_command(text: String) -> Result<(), String> {
 /// synthetic keystroke — checking first turns that into a visible error
 /// instead of a paste that mysteriously never happens.
 pub fn paste_text(text: &str) -> Result<(), String> {
+    paste(text).map(|_| ())
+}
+
+/// How long the dictated text stays on the clipboard before what was there
+/// comes back. ⌘V is only queued when sent, so this has to outlast a busy
+/// app getting round to it; nothing waits on it.
+const RESTORE_AFTER: Duration = Duration::from_millis(1500);
+
+/// The generation of a dictation still waiting to give the clipboard back.
+static BORROWED: Mutex<Option<i64>> = Mutex::new(None);
+
+/// [`paste_text`] for dictated words. With "keep my clipboard" on, what was
+/// copied before is back shortly after the paste.
+pub fn paste_dictation(app: &AppHandle, text: &str) -> Result<(), String> {
+    if !crate::config::load(app).keep_clipboard {
+        return paste_text(text);
+    }
+    let mut borrowed = BORROWED.lock().unwrap_or_else(|e| e.into_inner());
+    // A second dictation before the restore keeps the first one's copy,
+    // rather than saving the first dictation's words as "yours".
+    let still_holding = borrowed.is_some() && crate::pasteboard::change_count().ok() == *borrowed;
+    // Reading someone else's copy would raise macOS's paste prompt unless
+    // it's allowed, so without that the clipboard isn't kept.
+    let holding = still_holding
+        || (crate::pasteboard::access_behavior().allows_background()
+            && crate::pasteboard::hold().unwrap_or(false));
+    *borrowed = None;
+    let generation = paste(text)?;
+    if holding {
+        *borrowed = Some(generation);
+        thread::spawn(move || {
+            thread::sleep(RESTORE_AFTER);
+            let mut borrowed = BORROWED.lock().unwrap_or_else(|e| e.into_inner());
+            if *borrowed == Some(generation) {
+                *borrowed = None;
+                if let Err(err) = crate::pasteboard::put_back(generation) {
+                    crate::applog!("paste: couldn't restore the clipboard: {err}");
+                }
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Returns the clipboard generation that holds the pasted text.
+fn paste(text: &str) -> Result<i64, String> {
     if !accessibility_trusted() {
         return Err(
             "Accessibility permission not granted. Enable Mouthpiece in System Settings > \
@@ -42,7 +92,7 @@ pub fn paste_text(text: &str) -> Result<(), String> {
         );
     }
 
-    copy_text(text)?;
+    let mut generation = copy_generated(text)?;
 
     // Read the clipboard back and confirm it holds this text before sending
     // Cmd+V, re-issuing the write if not, rather than trusting one fixed
@@ -60,7 +110,9 @@ pub fn paste_text(text: &str) -> Result<(), String> {
             verified = true;
             break;
         }
-        let _ = copy_text(text);
+        if let Ok(again) = copy_generated(text) {
+            generation = again;
+        }
     }
     if !verified {
         crate::applog!(
@@ -69,7 +121,8 @@ pub fn paste_text(text: &str) -> Result<(), String> {
         );
     }
 
-    command_chord(Chord::Paste)
+    command_chord(Chord::Paste)?;
+    Ok(generation)
 }
 
 /// Sends ⌘V for something already on the clipboard.
@@ -95,6 +148,7 @@ pub fn press_enter() -> Result<(), String> {
     // handle a paste asynchronously; a Return sent right behind Cmd+V can be
     // processed first and submit an empty or partial line.
     thread::sleep(PASTE_SETTLE_BEFORE_ENTER);
+    before_typing();
     send(EventType::KeyPress(Key::Return))?;
     send(EventType::KeyRelease(Key::Return))?;
     Ok(())
@@ -145,6 +199,7 @@ const CHORD_GAP: Duration = Duration::from_millis(15);
 /// timing, or on modifiers the user is physically holding.
 #[cfg(target_os = "macos")]
 fn command_chord(chord: Chord) -> Result<(), String> {
+    before_typing();
     command_chord_with_gap(chord, CHORD_GAP)
 }
 
@@ -207,6 +262,7 @@ fn chord_events(chord: Chord) -> Result<Vec<core_graphics::event::CGEvent>, Stri
 
 #[cfg(not(target_os = "macos"))]
 fn command_chord(chord: Chord) -> Result<(), String> {
+    before_typing();
     let letter = match chord {
         Chord::Paste => Key::KeyV,
         Chord::Undo => Key::KeyZ,
@@ -223,9 +279,24 @@ fn command_chord(chord: Chord) -> Result<(), String> {
     Ok(())
 }
 
+static BEFORE_TYPING: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Sets what runs before any synthesized keystroke, so a window of ours
+/// that holds the keyboard can give it back first.
+pub fn set_before_typing(hook: impl Fn() + Send + Sync + 'static) {
+    let _ = BEFORE_TYPING.set(Box::new(hook));
+}
+
+fn before_typing() {
+    if let Some(hook) = BEFORE_TYPING.get() {
+        hook();
+    }
+}
+
 /// Simulates exactly `count` Backspace presses, for "scratch that" in
 /// terminals: deletes what was pasted and nothing else.
 pub fn send_backspaces(count: usize) -> Result<(), String> {
+    before_typing();
     require_accessibility()?;
     // Tighter than `send`'s 20ms gap, which would take seconds for a long
     // line; the count is capped well below where this could drop events.
@@ -250,6 +321,18 @@ mod tests {
     /// The regression for the bare "v": the letter must carry Command by
     /// itself, built while no Cmd is held at all (as when the OS hasn't yet
     /// absorbed the Cmd keydown). Building events needs no permission.
+    #[test]
+    fn our_windows_are_asked_for_the_keyboard_before_typing() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        set_before_typing(|| {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+        });
+        // No presses, so nothing is typed into whatever is in front.
+        let _ = send_backspaces(0);
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn the_paste_letter_carries_command_without_cmd_being_held() {

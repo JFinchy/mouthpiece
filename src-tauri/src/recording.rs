@@ -5,7 +5,6 @@ use crate::app_detect::AppInfo;
 use crate::audio::AudioHandle;
 use crate::capture::{CaptureController, Request, Transition, Trigger};
 use crate::modes;
-use crate::paste::paste_text;
 use crate::pipeline;
 use crate::stop_guard::{run_guarded, AppEffects, Rescue};
 use crate::stt::WhisperEngine;
@@ -61,10 +60,18 @@ pub fn request_dictation(app: &AppHandle, request: Request) {
 /// Like `request_dictation`, and says whether this request is the one that
 /// started a dictation (not one the user started a moment earlier).
 pub fn request_dictation_started(app: &AppHandle, request: Request) -> bool {
+    request_dictation_session(app, request).is_some()
+}
+
+/// The session of the dictation this request started, if it started one.
+pub fn request_dictation_session(app: &AppHandle, request: Request) -> Option<u64> {
     let state = app.state::<RecordingState>();
     let _op = state.capture_op.lock().unwrap();
     let transition = state.capture.request(request);
-    let started = matches!(transition, Transition::StartedDictation { .. });
+    let started = match transition {
+        Transition::StartedDictation { session } => Some(session),
+        _ => None,
+    };
     match transition {
         Transition::StartedDictation { session } => start_dictation(app, &state, session),
         Transition::StoppedDictation { .. } => stop_dictation(app, &state),
@@ -160,7 +167,11 @@ fn discard_dictation(app: &AppHandle, state: &RecordingState) {
         Ok(path) => {
             crate::applog!("recording: deleted");
             crate::sounds::play(app, crate::sounds::Cue::Stop);
-            let _ = app.emit("dictation-discarded", "recording");
+            let empty = app
+                .state::<crate::discard::DiscardState>()
+                .take_closing_empty();
+            let why = if empty { "empty" } else { "recording" };
+            let _ = app.emit("dictation-discarded", why);
             if let Err(err) = std::fs::remove_file(&path) {
                 crate::applog!("recording: could not delete {}: {err}", path.display());
             }
@@ -943,7 +954,7 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
     } else if copy_only {
         crate::paste::copy_text(&formatted)
     } else {
-        paste_text(&formatted)
+        crate::paste::paste_dictation(app, &formatted)
     };
     let latency_ms = ctx.stopped_at.map(|t| t.elapsed().as_millis() as u64);
     crate::applog!(
@@ -1288,7 +1299,7 @@ fn edit_last_paste(app: &AppHandle, edit: &crate::paste_edit::Edit) {
         Plan::CmdZ => crate::paste::send_undo().and_then(|()| {
             // Let the undo land before the new paste.
             std::thread::sleep(std::time::Duration::from_millis(80));
-            crate::paste::paste_text(&edited)
+            crate::paste::paste_dictation(app, &edited)
         }),
         Plan::Backspaces(_) => {
             if edited.contains('\n') {
@@ -1299,7 +1310,7 @@ fn edit_last_paste(app: &AppHandle, edit: &crate::paste_edit::Edit) {
                 if tail.is_empty() {
                     Ok(())
                 } else {
-                    crate::paste::paste_text(&tail)
+                    crate::paste::paste_dictation(app, &tail)
                 }
             })
         }
@@ -1488,6 +1499,26 @@ pub fn set_next_mode_override(mode_name: Option<String>, state: tauri::State<Rec
 #[tauri::command]
 pub fn get_next_mode_override(state: tauri::State<RecordingState>) -> Option<String> {
     state.mode_override.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub fn get_keep_clipboard(app: AppHandle) -> bool {
+    crate::config::load(&app).keep_clipboard
+}
+
+#[tauri::command]
+pub fn set_keep_clipboard(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.keep_clipboard = enabled).map(|_| ())
+}
+
+#[tauri::command]
+pub fn get_hold_to_talk(app: AppHandle) -> bool {
+    crate::config::load(&app).hold_to_talk
+}
+
+#[tauri::command]
+pub fn set_hold_to_talk(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.hold_to_talk = enabled).map(|_| ())
 }
 
 #[tauri::command]

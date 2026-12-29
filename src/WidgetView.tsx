@@ -1252,7 +1252,10 @@ function WidgetView() {
       setLiveText("");
       setMicSilent(null);
       setPaused(false);
-      announce(event.payload === "cancelled" ? "Paste cancelled" : "Recording deleted", false);
+      // An empty recording just closes.
+      if (event.payload !== "empty") {
+        announce(event.payload === "cancelled" ? "Paste cancelled" : "Recording deleted", false);
+      }
     });
     const unlistenMeetingStopped = listen("meeting-stopped", () => {
       setMicSilent(null);

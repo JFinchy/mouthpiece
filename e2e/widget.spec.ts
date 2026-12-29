@@ -504,6 +504,16 @@ test.describe("widget", () => {
     await expect(controls).toHaveCount(0);
   });
 
+  test("Esc on an empty recording closes it without a message", async ({ page, consoleErrors: _ }) => {
+    await open(page, "widget", { widgetMode: "detailed" });
+    await emit(page, "recording-started");
+    await expect(page.getByTestId("pause-dictation")).toBeVisible();
+    await emit(page, "dictation-discarded", "empty");
+    await expect(page.getByTestId("pause-dictation")).toHaveCount(0);
+    await expect(page.getByText("Recording deleted")).toHaveCount(0);
+    await expect(page.getByTestId("paused-hint")).toHaveCount(0);
+  });
+
   test("the paused choices show their keys", async ({ page, consoleErrors: _ }) => {
     await open(page, "widget", { widgetMode: "detailed" });
     await emit(page, "recording-started");

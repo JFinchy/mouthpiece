@@ -615,6 +615,17 @@ fn preview(
     }
 }
 
+/// Whether anyone speaks in `mono` audio. More easily convinced than the
+/// live chunker: the caller deletes what this calls silent.
+pub(crate) fn has_speech(model: &std::path::Path, mono: &[f32], rate: u32) -> Result<bool, String> {
+    let vad = vad_with_threshold(model, 0.3)?;
+    let samples = StreamResampler::new(rate).push(mono);
+    Ok(samples.chunks_exact(WINDOW).any(|window| {
+        vad.accept_waveform(window);
+        vad.detected()
+    }))
+}
+
 fn create_vad(app: &AppHandle) -> Result<VoiceActivityDetector, String> {
     let model = crate::ambient::vad_model_path(app)
         .ok_or("speech detection model (silero_vad.onnx) not found")?;
@@ -622,12 +633,19 @@ fn create_vad(app: &AppHandle) -> Result<VoiceActivityDetector, String> {
 }
 
 pub(crate) fn vad_from_model(model: &std::path::Path) -> Result<VoiceActivityDetector, String> {
+    vad_with_threshold(model, 0.5)
+}
+
+fn vad_with_threshold(
+    model: &std::path::Path,
+    threshold: f32,
+) -> Result<VoiceActivityDetector, String> {
     // Short hysteresis: `detected()` is read per window and the chunker
     // applies its own pause and length rules on top.
     let config = VadModelConfig {
         silero_vad: SileroVadModelConfig {
             model: Some(model.to_string_lossy().to_string()),
-            threshold: 0.5,
+            threshold,
             min_silence_duration: 0.1,
             min_speech_duration: 0.05,
             window_size: WINDOW as i32,

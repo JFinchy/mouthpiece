@@ -171,6 +171,14 @@ pub fn start_drag(app: &AppHandle, payload: String, is_files: bool) -> Result<()
     .map_err(|e| format!("Couldn't start the drag: {e}"))
 }
 
+/// A panel that doesn't activate the app, but takes keys once clicked.
+/// Main thread.
+pub fn make_key_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    panel::convert(window, true)?;
+    Ok(())
+}
+
 /// A panel that neither activates the app nor takes the keyboard. Main thread.
 pub fn make_passive_panel(window: &tauri::WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -357,6 +365,7 @@ pub fn paste_clipboard(app: &AppHandle) -> Result<(), String> {
 pub struct PopupSettings {
     enabled: bool,
     keep_images: bool,
+    compress_images: bool,
     ai_tagging: bool,
     agent_clipboard: bool,
     shortcut: ShortcutConfig,
@@ -369,6 +378,7 @@ pub fn get_popup_settings(app: AppHandle, state: State<PopupState>) -> PopupSett
     PopupSettings {
         enabled: cfg.popup_enabled,
         keep_images: cfg.keep_images,
+        compress_images: cfg.compress_images,
         ai_tagging: cfg.ai_tagging,
         agent_clipboard: cfg.agent_clipboard,
         shortcut: configured(&cfg),
@@ -400,6 +410,11 @@ pub fn set_popup_enabled(
 #[tauri::command]
 pub fn set_keep_images(app: AppHandle, enabled: bool) -> Result<(), String> {
     crate::config::update(&app, |cfg| cfg.keep_images = enabled).map(|_| ())
+}
+
+#[tauri::command]
+pub fn set_compress_images(app: AppHandle, enabled: bool) -> Result<(), String> {
+    crate::config::update(&app, |cfg| cfg.compress_images = enabled).map(|_| ())
 }
 
 #[tauri::command]

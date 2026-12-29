@@ -14,6 +14,7 @@ enum AudioCommand {
     SetTap(Option<Sender<AudioChunk>>),
     /// Attach or detach the meeting recorder, which (like the ambient tap)
     /// keeps the stream running while attached.
+    SetPrompterTap(Option<Sender<AudioChunk>>),
     SetMeetingTap(Option<Sender<AudioChunk>>),
     /// Enable or disable live Mic Check metering in Settings: keeps the warm
     /// stream playing without setting `buffering`, so nothing is recorded.
@@ -105,6 +106,7 @@ impl AudioHandle {
                 paused: paused_thread,
                 mic_check: Arc::new(AtomicBool::new(false)),
                 tap: Arc::new(Mutex::new(None)),
+                prompter: Arc::new(Mutex::new(None)),
                 meeting: Arc::new(Mutex::new(None)),
                 level: level_thread.clone(),
                 bands: bands_thread.clone(),
@@ -264,6 +266,17 @@ impl AudioHandle {
                             crate::applog!("audio: ambient tap detached");
                         }
                     }
+                    AudioCommand::SetPrompterTap(tap) => {
+                        let attach = tap.is_some();
+                        *sinks.prompter.lock().unwrap() = tap;
+                        if attach {
+                            ensure_playing(&mut current);
+                            crate::applog!("audio: prompter attached");
+                        } else {
+                            pause_if_unused(&current);
+                            crate::applog!("audio: prompter detached");
+                        }
+                    }
                     AudioCommand::SetMeetingTap(tap) => {
                         let attach = tap.is_some();
                         *sinks.meeting.lock().unwrap() = tap;
@@ -325,6 +338,16 @@ impl AudioHandle {
     }
 
     /// Which recording the buffer holds; see `recorded_since`.
+    /// How much audio the current recording holds, in seconds.
+    pub fn recorded_seconds(&self) -> f32 {
+        let samples = self.samples.lock().unwrap().len();
+        let (rate, channels) = unpack_format(self.format.load(Ordering::Relaxed));
+        if rate == 0 || channels == 0 {
+            return 0.0;
+        }
+        samples as f32 / (rate as f32 * channels as f32)
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::SeqCst)
     }
@@ -333,6 +356,12 @@ impl AudioHandle {
     /// again with `None`.
     pub fn set_tap(&self, tap: Option<Sender<AudioChunk>>) {
         let _ = self.tx.send(AudioCommand::SetTap(tap));
+    }
+
+    /// Route every captured chunk to the prompter until called again with
+    /// `None`.
+    pub fn set_prompter_tap(&self, tap: Option<Sender<AudioChunk>>) {
+        let _ = self.tx.send(AudioCommand::SetPrompterTap(tap));
     }
 
     /// Route every captured chunk to the meeting recorder until called
@@ -472,6 +501,8 @@ struct Sinks {
     format: Arc<AtomicU64>,
     /// The ambient listener, if it's running.
     tap: Arc<Mutex<Option<Sender<AudioChunk>>>>,
+    /// The prompter, while it's listening.
+    prompter: Arc<Mutex<Option<Sender<AudioChunk>>>>,
     /// The meeting recorder, while a meeting is being recorded.
     meeting: Arc<Mutex<Option<Sender<AudioChunk>>>>,
     level: Arc<AtomicU32>,
@@ -516,6 +547,13 @@ impl Sinks {
                 sample_rate,
             });
         }
+        if let Some(prompter) = self.prompter.lock().unwrap().as_ref() {
+            let _ = prompter.send(AudioChunk {
+                samples: data.to_vec(),
+                channels,
+                sample_rate,
+            });
+        }
         if let Some(meeting_tap) = self.meeting.lock().unwrap().as_ref() {
             // While push-to-talk dictation owns the mic, feed zeroed frames of
             // the exact same length to the meeting tap so the meeting recording
@@ -536,7 +574,9 @@ impl Sinks {
 
     /// Whether something besides push-to-talk needs the stream running.
     fn tapped(&self) -> bool {
-        self.tap.lock().unwrap().is_some() || self.meeting.lock().unwrap().is_some()
+        self.tap.lock().unwrap().is_some()
+            || self.prompter.lock().unwrap().is_some()
+            || self.meeting.lock().unwrap().is_some()
     }
 }
 
@@ -1487,6 +1527,7 @@ mod tests {
             mic_check: Arc::new(AtomicBool::new(false)),
             format: Arc::new(AtomicU64::new(0)),
             tap: Arc::new(Mutex::new(None)),
+            prompter: Arc::new(Mutex::new(None)),
             meeting: Arc::new(Mutex::new(Some(meeting_tx))),
             level: Arc::new(AtomicU32::new(0)),
             bands: Arc::new(AtomicU64::new(0)),
@@ -1517,6 +1558,7 @@ mod tests {
             mic_check: Arc::new(AtomicBool::new(false)),
             format: Arc::new(AtomicU64::new(0)),
             tap: Arc::new(Mutex::new(None)),
+            prompter: Arc::new(Mutex::new(None)),
             meeting: Arc::new(Mutex::new(Some(meeting_tx))),
             level: Arc::new(AtomicU32::new(0)),
             bands: Arc::new(AtomicU64::new(0)),

@@ -9,6 +9,7 @@ import WidgetView from "./WidgetView";
 const SettingsView = lazy(() => import("./SettingsView"));
 const PopupView = lazy(() => import("./PopupView"));
 const ToastView = lazy(() => import("./ToastView"));
+const PrompterView = lazy(() => import("./PrompterView"));
 
 function App() {
   const label = getCurrentWindow().label;
@@ -19,6 +20,13 @@ function App() {
     return (
       <Suspense fallback={null}>
         <ToastView />
+      </Suspense>
+    );
+  }
+  if (label === "prompter") {
+    return (
+      <Suspense fallback={null}>
+        <PrompterView />
       </Suspense>
     );
   }
