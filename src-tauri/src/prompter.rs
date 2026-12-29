@@ -280,6 +280,16 @@ impl Inner {
         }
     }
 
+    /// Starting at the end goes through it again from the top.
+    fn start_over(&mut self) {
+        if self.finished() {
+            self.position = self.script.skip_cues(0);
+            self.ticked.clear();
+            // An answer still on its way is about the last run.
+            self.moves += 1;
+        }
+    }
+
     fn tick(&mut self, item: usize) {
         if item < self.list.len() && !self.ticked.contains(&item) {
             self.ticked.push(item);
@@ -501,11 +511,7 @@ fn start(app: &AppHandle) {
     let mut inner = state.inner.lock().unwrap();
     match ear {
         Ok(ear) => {
-            // Starting at the end goes through it again from the top.
-            if inner.finished() {
-                inner.position = inner.script.skip_cues(0);
-                inner.ticked.clear();
-            }
+            inner.start_over();
             let model = (settings.mode == Mode::Checklist && settings.use_model)
                 .then(|| crate::config::load(app).llm_model)
                 .filter(|model| !model.is_empty());
@@ -1236,6 +1242,24 @@ mod tests {
         // A phrase from before a reset that's still in the queue is spent.
         assert_eq!(recent.take(said("four", 1), 2), None);
         assert_eq!(recent.take(said("five", 2), 2).unwrap(), "five");
+    }
+
+    #[test]
+    fn starting_over_spends_what_was_said_in_the_last_run() {
+        let mut inner = Inner::default();
+        put(
+            &mut inner,
+            Script::default(),
+            checklist::parse("one\ntwo").unwrap(),
+        );
+        inner.tick(0);
+        let moves = inner.moves;
+        inner.start_over();
+        assert_eq!((inner.ticked.len(), inner.moves), (1, moves));
+        inner.tick(1);
+        inner.start_over();
+        // Or an answer still on its way would tick the fresh list.
+        assert_eq!((inner.ticked.len(), inner.moves), (0, moves + 1));
     }
 
     #[test]

@@ -14,6 +14,21 @@ const FILLER: &[&str] = &[
     "you", "your",
 ];
 
+/// How a model says there was no fact, when it doesn't say NONE. Spelled as
+/// `words` leaves them.
+const REFUSALS: &[&str] = &[
+    "no fact",
+    "no concrete",
+    "no specific",
+    "nothing concrete",
+    "nothing was stated",
+    "not stated",
+    "did not state",
+    "didnt state",
+    "only named",
+    "only mentioned",
+];
+
 /// A sentence with one of these is about something still to come, so keywords
 /// in it don't count. Apostrophes are already gone ("we'll" is "well").
 const PUT_OFF: &[&str] = &[
@@ -213,10 +228,13 @@ fn confirmation(item: &Item, told: &[&str]) -> String {
 }
 
 fn states_a_fact(answer: &str) -> bool {
-    answer
-        .split(|c: char| !c.is_alphanumeric())
-        .find(|w| !w.is_empty())
-        .is_some_and(|w| !w.eq_ignore_ascii_case("none"))
+    let said = words(answer);
+    let all = format!(" {} ", said.join(" "));
+    // A refusal in other words than the one asked for must not tick.
+    !(said.is_empty()
+        || said.iter().any(|w| w == "none")
+        || ["no", "nothing", "n a"].contains(&all.trim())
+        || REFUSALS.iter().any(|r| all.contains(r)))
 }
 
 /// A local model: takes a prompt, returns its answer.
@@ -257,6 +275,8 @@ fn judge_with(
     tick: &mut dyn FnMut(usize),
 ) -> Result<(), String> {
     let left: Vec<&Item> = open.iter().map(|&i| &items[i]).collect();
+    // Some servers leave a reasoning model's thinking in the answer.
+    let ask = |prompt: &str| ask(prompt).map(|a| crate::local_llm::strip_think(&a));
     let answer = ask(&question(&left, told))?;
     for n in answered(&answer, open.len()) {
         if states_a_fact(&ask(&confirmation(left[n], told))?) {
@@ -344,6 +364,42 @@ mod tests {
         };
         let (ticks, result) = ticked("Pricing. Watch me press record.", Some(&ask));
         assert_eq!((ticks, result), (vec![2], Ok(())));
+    }
+
+    #[test]
+    fn a_refusal_in_any_wording_ticks_nothing() {
+        for answer in [
+            "NONE",
+            "**None.**",
+            "No.",
+            "Nothing.",
+            "N/A",
+            "No concrete fact was stated.",
+            "They only named it, so NONE.",
+            "The speaker did not state one.",
+        ] {
+            assert!(!states_a_fact(answer), "{answer}");
+        }
+        for fact in [
+            "No internet is needed.",
+            "Nothing else worked offline.",
+            "They didn't charge for the basic plan.",
+            "$10 a month",
+        ] {
+            assert!(states_a_fact(fact), "{fact}");
+        }
+    }
+
+    #[test]
+    fn inline_thinking_is_not_the_answer() {
+        let ask = |prompt: &str| {
+            Ok(if prompt.contains("agenda") {
+                "<think>\n\n</think>\n\n3".to_string()
+            } else {
+                "<think>\nNONE of this is certain.\n</think>\nRecording makes text appear.".into()
+            })
+        };
+        assert_eq!(ticked("Watch me press record.", Some(&ask)).0, [2]);
     }
 
     #[test]

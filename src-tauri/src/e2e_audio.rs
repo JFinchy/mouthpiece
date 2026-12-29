@@ -1511,16 +1511,22 @@ fn prompter_ticks_off_a_checklist_read_aloud() {
     let model = model_path();
     assert!(model.exists(), "no Whisper model at {}", model.display());
     let vad_model = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/silero_vad.onnx");
-    // What's said, and how many items should be ticked once it has been.
-    let sentences = [
-        ("We will come back to pricing later.", 0),
-        ("Thanks for joining, it is good to see everyone.", 0),
+    // What's said, and which items should be ticked once it has been.
+    let sentences: [(&str, &[usize]); 5] = [
+        ("We will come back to pricing later.", &[]),
+        ("Thanks for joining, it is good to see everyone.", &[]),
         (
             "We built it because nothing else worked without the internet.",
-            1,
+            &[1],
         ),
-        ("The pricing is ten dollars a month for each person.", 2),
-        ("On the roadmap for next quarter is support for Windows.", 3),
+        (
+            "The pricing is ten dollars a month for each person.",
+            &[1, 0],
+        ),
+        (
+            "On the roadmap for next quarter is support for Windows.",
+            &[1, 0, 2],
+        ),
     ];
     let items =
         crate::prompter_checklist::parse("Pricing\nWhy we built it\nRoadmap for next quarter")
@@ -1545,6 +1551,7 @@ fn prompter_ticks_off_a_checklist_read_aloud() {
         speak(sentence, &wav).unwrap();
         let mut audio = crate::stt::load_samples_16k_mono(&wav).unwrap();
         audio.extend(std::iter::repeat_n(0.0f32, 2 * 16_000));
+        let mut heard = false;
         for frame in audio.chunks_exact(512) {
             vad.accept_waveform(frame);
             let phrase = phrases.push(frame, vad.detected());
@@ -1553,6 +1560,7 @@ fn prompter_ticks_off_a_checklist_read_aloud() {
             let text = engine.transcribe_for_prompter(&clip, None).unwrap();
             let text = crate::stt::strip_non_speech(&text);
             println!("  heard: {text}");
+            heard |= !text.trim().is_empty();
             let open: Vec<usize> = (0..items.len()).filter(|i| !ticked.contains(i)).collect();
             crate::prompter_checklist::judge(
                 &items,
@@ -1565,7 +1573,8 @@ fn prompter_ticks_off_a_checklist_read_aloud() {
             before = text;
         }
         println!("  after sentence {}: ticked {ticked:?}", i + 1);
-        assert_eq!(ticked.len(), *expected, "after “{sentence}”");
+        assert!(heard, "nothing recognized for “{sentence}”");
+        assert_eq!(ticked, *expected, "after “{sentence}”");
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

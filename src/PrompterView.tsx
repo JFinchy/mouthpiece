@@ -84,14 +84,17 @@ export default function PrompterView() {
   const position = data?.position;
   const tokens = data?.tokens;
   const ticked = data?.ticked.length;
+  const listed = data?.items.length;
   useEffect(() => {
     const box = scroller.current;
     if (!box) return;
     const word = current.current;
+    // A finished checklist stays where it is, not scrolled away like a script.
+    if (!word && listed) return;
     // One line of what was just read stays above the next word.
     const top = word ? word.offsetTop - word.offsetHeight : box.scrollHeight;
     box.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
-  }, [position, tokens, ticked]);
+  }, [position, tokens, ticked, listed]);
 
   if (!data) return null;
   const { settings, paused } = data;

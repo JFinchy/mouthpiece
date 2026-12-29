@@ -71,6 +71,9 @@ test.describe("prompter checklist", () => {
 
     await emit(page, "prompter-progress", { ...at(0), ticked: [1, 0, 2], checking: "" });
     await expect(page.getByText("Done")).toBeVisible();
+    // Once any scrolling has settled, the finished list is still there to see.
+    await page.waitForTimeout(800);
+    await expect(page.getByRole("button", { name: "Live demo" })).toBeInViewport();
   });
 
   test("a click ticks and unticks an item", async ({ page }) => {
@@ -85,9 +88,12 @@ test.describe("prompter checklist", () => {
   });
 
   test("keeps its own text and is read as a list", async ({ page }) => {
+    await page.clock.install();
     await open(page, "settings");
     await page.getByRole("button", { name: "Prompter", exact: true }).click();
     await page.getByRole("textbox", { name: "Script" }).fill("Read this out.");
+    // Stops the delayed save from going by itself: showing has to send it.
+    await page.clock.pauseAt(new Date(Date.now() + 60_000));
     await page.getByRole("combobox", { name: "Mode", exact: true }).selectOption("checklist");
     const list = page.getByRole("textbox", { name: "Checklist" });
     await expect(list).toHaveValue("");
@@ -97,10 +103,15 @@ test.describe("prompter checklist", () => {
     await page.getByRole("button", { name: "Show prompter" }).click();
     await expect.poll(() => calls(page, "prompter_load")).toEqual([{ text: LIST }]);
     // The mode was saved before the list was sent, or it'd be read as a script.
+    const sent = await page.evaluate(() =>
+      window.__dw!.calls.map((c) => c.cmd).filter((c) => c === "set_prompter_settings" || c === "prompter_load"),
+    );
+    expect(sent).toEqual(["set_prompter_settings", "prompter_load"]);
     expect(await calls(page, "set_prompter_settings")).toEqual([
       { settings: expect.objectContaining({ mode: "checklist", use_model: true }) },
     ]);
 
+    await page.clock.resume();
     await page.getByRole("combobox", { name: "Mode", exact: true }).selectOption("follow");
     await expect(page.getByRole("textbox", { name: "Script" })).toHaveValue("Read this out.");
   });
