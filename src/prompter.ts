@@ -1,6 +1,6 @@
 // What the prompter window and its Settings page share with `prompter.rs`.
 
-export type PrompterMode = "follow" | "voice" | "steady";
+export type PrompterMode = "follow" | "voice" | "steady" | "checklist";
 export type PrompterPlacement = "notch" | "floating" | "fullscreen";
 
 export type PrompterSettings = {
@@ -9,6 +9,7 @@ export type PrompterSettings = {
   words_per_minute: number;
   font_size: number;
   only_my_voice: boolean;
+  use_model: boolean;
 };
 
 export type PrompterToken = {
@@ -25,10 +26,16 @@ export type PrompterProgress = {
   paused: boolean;
   speaking: boolean;
   error: string | null;
+  /** Checklist items ticked, in the order they were. */
+  ticked: number[];
+  /** What is judging the checklist. */
+  checking: string;
 };
 
 export type PrompterData = PrompterProgress & {
   tokens: PrompterToken[];
+  /** A checklist's items; empty for a script. */
+  items: string[];
   settings: PrompterSettings;
   inset: number;
   voice_enrolled: boolean;

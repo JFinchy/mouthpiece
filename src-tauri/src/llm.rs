@@ -957,9 +957,25 @@ pub fn complete_text(prompt: &str, model: &str, timeout_secs: u64) -> Result<Str
     complete(prompt, model, timeout_secs)
 }
 
+/// [`complete_text`] with the likeliest answer every time, for a question
+/// with a right one (the prompter's checklist).
+pub fn judge_text(prompt: &str, model: &str, timeout_secs: u64) -> Result<String, String> {
+    complete_at_temperature(prompt, model, timeout_secs, Some(0.0))
+}
+
 /// One non-streamed answer from a local model (Ollama, or LM Studio /
 /// llama.cpp / Jan through `local_llm`).
 fn complete(prompt: &str, model: &str, timeout_secs: u64) -> Result<String, String> {
+    complete_at_temperature(prompt, model, timeout_secs, None)
+}
+
+/// `temperature` applies to Ollama; `local_llm` always asks for a low one.
+fn complete_at_temperature(
+    prompt: &str,
+    model: &str,
+    timeout_secs: u64,
+    temperature: Option<f32>,
+) -> Result<String, String> {
     require_local(model)?;
     let timeout = std::time::Duration::from_secs(timeout_secs);
     let started = Instant::now();
@@ -968,13 +984,16 @@ fn complete(prompt: &str, model: &str, timeout_secs: u64) -> Result<String, Stri
         record_latency(model, started.elapsed().as_millis() as u64);
         return Ok(answer);
     }
-    let body = serde_json::json!({
+    let mut body = serde_json::json!({
         "model": model,
         "prompt": prompt,
         "stream": false,
         "keep_alive": KEEP_ALIVE,
         "think": false,
     });
+    if let Some(temperature) = temperature {
+        body["options"] = serde_json::json!({ "temperature": temperature });
+    }
     let resp = ureq::post(OLLAMA_GENERATE_URL)
         .timeout(timeout)
         .send_json(body)

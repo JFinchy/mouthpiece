@@ -38,6 +38,7 @@ place with a one-line note.
 - [ ] Transcribe an audio or video file - see `transcribe-file.md`
 - [ ] Smaller screenshots - see `clipboard-compression.md`
 - [ ] Prompter: notch placement, following a real voice, dictation and calls alongside it - see `prompter.md`
+- [ ] Prompter checklist mode: ticks arrive when you cover a point, not when you mention it - see `prompter-checklist.md`
 - [ ] Keyboard control of the clipboard popup - see `popup-keyboard.md`
 - [ ] Suggested tags, voice commands on clips, context for agents - see `clipboard-ai-voice-mcp.md`
 - [ ] Long dictations can't vanish: post-stop panic guard, raw transcript saved to History and copied on failure, stop-path log lines - see `long-dictation.md`
