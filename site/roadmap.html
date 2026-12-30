@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Roadmap · Mouthpiece</title>
-  <meta name="description" content="Where Mouthpiece is going: what's shipped, what's in testing, and the next phase, a voice layer for a fleet of coding agents.">
+  <meta name="description" content="Where Mouthpiece is going: what's shipped, what's in the app and still being checked, and what's planned next.">
   <meta property="og:title" content="Mouthpiece roadmap">
-  <meta property="og:description" content="Now: a voice layer for a fleet of coding agents.">
+  <meta property="og:description" content="What's shipped, what's being checked and what's next.">
   <meta property="og:image" content="icon.png">
   <meta name="theme-color" content="#0f1113">
   <link rel="icon" href="icon.png">
@@ -39,11 +39,11 @@
   <main id="main">
     <section class="page-hero">
       <div class="wrap">
-        <p class="eyebrow">Roadmap · updated November 6, 2026</p>
-        <h1>Next: a voice layer for a fleet of agents.</h1>
-        <p class="lede">Mouthpiece already knows your codebase and can answer one waiting agent.
-          The next phase is talking to several at once, letting agents ask you things, and
-          pointing at context instead of copying it. Every item below links to how it connects.</p>
+        <p class="eyebrow">Roadmap · updated December 30, 2026</p>
+        <h1>Lots has landed. Now to prove it.</h1>
+        <p class="lede">The agent fleet, the clipboard tools and the prompter are all in the app.
+          Much of it is still marked in testing: the automated tests pass, but it hasn't all been
+          checked by hand. Every item below links to how it connects.</p>
       </div>
     </section>
 
@@ -68,9 +68,8 @@
         <div class="rm-list">
           <div>
             <h2>The agent fleet <span class="tag tag-testing">In testing</span></h2>
-            <p>Built on 2026-11-06 and waiting for a hands-on check before a release.</p>
             <ol>
-              <li><button type="button" data-open="fleet">Several agents at once</button>: say "to esc pause, …" to send a dictation to that agent, pick from a menu of waiting agents, replies typed straight into Orca panes, and iTerm or Terminal tabs picked by tty.</li>
+              <li><button type="button" data-open="fleet">Several agents at once</button>: say "tell api to …" to reach that agent, pick from a menu of waiting agents, replies typed straight into Orca panes, and iTerm or Terminal tabs picked by tty.</li>
               <li><button type="button" data-open="mcp"><code>mouthpiece</code> CLI and MCP server</button>: <code>mouthpiece listen</code>, and an <code>ask_user</code> tool so an agent can ask you by voice.</li>
               <li><button type="button" data-open="point">Context you can point at</button>: "attach the selection", "look at this", "attach the diff", and "line 42 of the paste file".</li>
               <li><button type="button" data-open="more-hooks">Hooks for more agents</button>: Codex, Gemini CLI, OpenCode, Aider.</li>
@@ -78,26 +77,27 @@
               <li><button type="button" data-open="repo-config">Per-repo <code>.mouthpiece.json</code></button>: team vocabulary, and replacements once you allow the file.</li>
               <li><button type="button" data-open="commit-msg">Commit messages from the staged diff</button> and <button type="button" data-open="punctuation">spoken code symbols</button>.</li>
             </ol>
-            <h2>Next up <span class="tag tag-planned">Planned</span></h2>
-            <ul>
-              <li><button type="button" data-open="more-errors">"Attach the error" from more terminals</button>: Ghostty, Warp and VS Code's terminal.</li>
-            </ul>
           </div>
           <div>
-            <h2>Meetings and hardening <span class="tag tag-testing">In testing</span></h2>
+            <h2>Around dictation <span class="tag tag-testing">In testing</span></h2>
             <ul>
+              <li><button type="button" data-open="cohere">Cohere Transcribe 2 Nano</button> as the default, and <button type="button" data-open="apple-speech">Apple's speech model</button> as a choice.</li>
+              <li><button type="button" data-open="clipboard">Clipboard history and Pockets</button>, <button type="button" data-open="ocr">text from the screen</button> and <button type="button" data-open="vault">the Vault</button>.</li>
+              <li><button type="button" data-open="prompter">The prompter</button> and its <button type="button" data-open="checklist">checklist mode</button>.</li>
+              <li><button type="button" data-open="files">Transcribing files</button>.</li>
               <li><button type="button" data-open="meeting2">Meeting mode, phase 2</button>: system audio, call detection, speaker names.</li>
               <li><button type="button" data-open="always-on">Always-on listening</button> and <button type="button" data-open="isolated">Isolated Voice</button>.</li>
               <li><button type="button" data-open="hardened">Hardened runtime</button> on release builds.</li>
             </ul>
           </div>
           <div>
-            <h2>Getting it ready <span class="tag tag-planned">Planned</span></h2>
+            <h2>Next up <span class="tag tag-planned">Planned</span></h2>
             <ul>
               <li><button type="button" data-open="notarize">Notarization</button>, so the first launch needs no extra step.</li>
               <li><button type="button" data-open="link-optout">An opt-out</button> for deep links starting a recording.</li>
-              <li><button type="button" data-open="codesign">A stable local codesigning identity</button> for development builds.</li>
-              <li>Later: <button type="button" data-open="modes-ui">Modes UI redesign</button>, <button type="button" data-open="command-mode">Command Mode</button>, <button type="button" data-open="config-agent">Local Config Agent</button>, <button type="button" data-open="parakeet">Parakeet</button>.</li>
+              <li><button type="button" data-open="more-errors">"Attach the error" from more terminals</button>: Ghostty, Warp and VS Code's terminal.</li>
+              <li>Later: <button type="button" data-open="modes-ui">Modes UI redesign</button>, <button type="button" data-open="command-mode">Command Mode</button>, <button type="button" data-open="config-agent">Local Config Agent</button>.</li>
+              <li>Research: <button type="button" data-open="newer-models">newer speech models</button>, <button type="button" data-open="parakeet">Parakeet</button>, <button type="button" data-open="duplex">voice conversation</button>.</li>
             </ul>
           </div>
         </div>

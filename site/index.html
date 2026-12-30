@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Mouthpiece</title>
-  <meta name="description" content="Free, local dictation for developers on Apple Silicon. Talk to Claude Code, Cursor and your terminal, and the text lands with file tags, casing and line breaks where they belong. Nothing leaves your Mac.">
+  <meta name="description" content="Free, local dictation for developers on Apple Silicon. Talk to Claude Code, Cursor and your terminal, and the text lands with file tags, casing and line breaks where they belong. Plus a clipboard history, meeting transcripts and a prompter that follows your voice. Nothing you say leaves your Mac.">
   <meta property="og:title" content="Mouthpiece: dictation that speaks developer">
   <meta property="og:description" content="Free, local dictation for developers on Apple Silicon. Built for talking to coding agents. Nothing leaves your Mac.">
   <meta property="og:image" content="icon.png">
@@ -40,7 +40,7 @@
     <!-- Hero: the product doing its one job, big and centered -->
     <section class="hero" id="top">
       <div class="wrap hero-copy">
-        <a class="badge" href="roadmap.html"><span class="badge-dot"></span>Next up: a voice layer for a fleet of agents <span aria-hidden="true">→</span></a>
+        <a class="badge" href="features.html#prompter"><span class="badge-dot"></span>New: a prompter that follows your voice <span aria-hidden="true">→</span></a>
         <h1>Dictation that speaks <span class="underline">developer<svg aria-hidden="true" viewBox="0 0 300 24" preserveAspectRatio="none"><path pathLength="1" d="M2 14 C 20 14, 24 6, 32 6 S 42 20, 50 20 S 60 4, 70 4 S 80 22, 92 22 S 104 8, 114 8 S 124 18, 136 18 S 148 10, 160 10 S 172 15, 186 15 S 204 12, 222 12 S 260 13, 298 13"/></svg></span>.</h1>
         <p class="lede">Talk to Claude Code, Cursor and your terminal. The text lands at your cursor
           with <code>@file</code> tags, <code>snake_case</code> and line breaks where they belong,
@@ -76,7 +76,7 @@
       <div class="wrap numbers-row">
         <div class="stat reveal">
           <span class="stat-value">¼<small> s</small></span>
-          <span class="stat-label">from the moment you stop talking to text, in our real-speech test</span>
+          <span class="stat-label">from the moment you stop talking to text, in our audio tests</span>
         </div>
         <div class="stat reveal">
           <span class="stat-value">0<small> bytes</small></span>
@@ -93,7 +93,7 @@
     <section class="section" id="agents">
       <div class="wrap">
         <div class="section-head reveal">
-          <p class="eyebrow">New in 0.3</p>
+          <p class="eyebrow">Built for coding agents</p>
           <h2>Made for talking to coding agents.</h2>
           <p>Claude Code, Cursor and the terminal are where most of your words go now. These
             features are for them. <a href="features.html#agents">All agent features</a></p>
@@ -102,9 +102,9 @@
           <article class="card card-wide reveal">
             <div class="card-copy">
               <h3>Reply to a waiting agent</h3>
-              <p>A Claude Code hook tells Mouthpiece when an agent is waiting for you. Press
-                <kbd>⌃⌥R</kbd>, answer out loud, and the reply lands in that agent's window while
-                you stay where you were.</p>
+              <p>A hook for Claude Code, Codex, Gemini CLI, OpenCode or Aider tells Mouthpiece
+                when an agent is waiting. Press <kbd>⌃⌥R</kbd>, answer out loud, and the reply
+                lands in that agent's window while you stay where you were.</p>
             </div>
             <div class="mini" aria-hidden="true">
               <div class="mini-pill"><span class="pulse"></span>Claude is waiting · api</div>
@@ -124,13 +124,23 @@
           </article>
           <article class="card reveal">
             <h3>"Send it." "Attach the error."</h3>
-            <p>Submit the prompt, add your latest stack trace as a code block, or say "scratch
+            <p>Submit the prompt, add your latest stack trace or your diff, or say "scratch
               that" to take back the last paste.</p>
           </article>
           <article class="card reveal">
             <h3>Learns your corrections</h3>
             <p>History keeps what you said next to the cleaned-up text. Fix the same word twice
               and it offers to remember it.</p>
+          </article>
+          <article class="card reveal">
+            <h3>Talk to an agent by name</h3>
+            <p>"Tell api to commit." With several agents running, start with the folder's name
+              and the words go to that one, from any app.</p>
+          </article>
+          <article class="card reveal">
+            <h3>Agents can ask you</h3>
+            <p>Through the <code>mouthpiece</code> MCP server an agent puts a question on your
+              screen, and you answer it out loud.</p>
           </article>
         </div>
       </div>
@@ -185,6 +195,48 @@
       </div>
     </section>
 
+    <!-- What else the app does -->
+    <section class="section" id="tools">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <p class="eyebrow">More than dictation</p>
+          <h2>The same voice, and the things around it.</h2>
+          <p>All on your Mac, and all optional.</p>
+        </div>
+        <div class="bento">
+          <article class="card card-wide reveal">
+            <div class="card-copy">
+              <h3>A clipboard you can search</h3>
+              <p>Press <kbd>⌥V</kbd> to find, tag and paste what you copied. Group clips into
+                Pockets, keep keys in an encrypted Vault, read text off the screen and shrink
+                screenshots before you paste them.</p>
+              <p><a href="features.html#clipboard">The clipboard tools</a></p>
+            </div>
+            <img src="media/popup.jpg" width="1400" height="882" loading="lazy" decoding="async"
+              alt="The clipboard popup: a searchable list of copied commands, JSON, links and code beside a preview with paste, tag and transform buttons.">
+          </article>
+          <article class="card reveal">
+            <h3>A prompter that follows you</h3>
+            <p>Your script sits under the camera and keeps pace with your voice. Or list your
+              points and watch each one get ticked off as you cover it.
+              <a href="features.html#prompter">The prompter</a></p>
+            <img src="media/prompter.jpg" width="1400" height="369" loading="lazy" decoding="async"
+              alt="The prompter panel: the words already read are dimmed and the next word is highlighted.">
+          </article>
+          <article class="card reveal">
+            <h3>Meetings and recordings</h3>
+            <p>Record a call, or drop in an audio or video file, and get a Markdown transcript
+              split by speaker. A local model can add a summary and action items.
+              <a href="features.html#meetings">Meetings</a></p>
+            <div class="pills" aria-hidden="true">
+              <span class="mini-pill rec"><span class="pulse"></span>Record Google Meet?</span>
+              <span class="mini-pill quiet">Transcript saved · View</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
     <!-- Features -->
     <section class="section" id="features">
       <div class="wrap">
@@ -213,8 +265,8 @@
             <dl>
               <dt>Your vocabulary</dt>
               <dd>An editable list of the terms you use, so <code>kubectl</code> and
-                <code>Hammerspoon</code> come out right. The LLM sees it too, so it won't
-                "fix" them.</dd>
+                <code>Hammerspoon</code> come out right. AI models and tools are spelled the way
+                their makers write them.</dd>
               <dt>Casing on command</dt>
               <dd>Say "snake case", "camel case", "kebab case", "Pascal case" or "screaming
                 snake case" before a name.</dd>
@@ -229,6 +281,9 @@
           <div class="group reveal">
             <h3>Stays out of your way</h3>
             <dl>
+              <dt>Hold or tap</dt>
+              <dd>Hold your hotkey to talk, or tap it and keep going. Esc on an empty recording
+                just closes it.</dd>
               <dt>Only refines when it helps</dt>
               <dd>Clean sentences skip the LLM entirely. Fillers, stutters and casual chat get
                 a quick pass.</dd>
@@ -236,8 +291,8 @@
               <dd>Say "Mouthpiece, …" and only your enrolled voice triggers it. It pauses
                 itself during calls.</dd>
               <dt>Scriptable</dt>
-              <dd><code>open mouthpiece://start-recording</code> from any tool, plus a webhook
-                for each finished transcript.</dd>
+              <dd><code>mouthpiece://</code> links, a <code>mouthpiece</code> command, an MCP
+                server and a webhook for each finished transcript.</dd>
               <dt>History and insights</dt>
               <dd>Search every past dictation, re-run one through a different mode, and see
                 your speaking speed.</dd>
@@ -253,8 +308,8 @@
         <div class="section-head reveal">
           <h2>How it compares.</h2>
           <p>Wispr Flow and Superwhisper are great general-purpose dictation apps that run on
-            more devices and in more languages. Mouthpiece is narrower: English, Apple Silicon,
-            and tuned for code.</p>
+            more devices and in more languages. Mouthpiece is English only, on Apple Silicon
+            only, and goes further for people who code.</p>
         </div>
         <div class="table-scroll reveal">
           <table class="compare">
@@ -295,7 +350,7 @@
                 <th scope="row">Devices</th>
                 <td class="us">Mac (Apple Silicon)</td>
                 <td>Mac, Windows, iPhone, Android</td>
-                <td>Mac, Windows, iOS, Android</td>
+                <td>Mac, Windows, Linux, iPhone, Android</td>
               </tr>
               <tr>
                 <th scope="row">Languages</th>
@@ -306,7 +361,7 @@
             </tbody>
           </table>
         </div>
-        <p class="small compare-note">From each app's own website and pricing page, October 2026.</p>
+        <p class="small compare-note">From each app's own website and pricing page, December 2026.</p>
       </div>
     </section>
 
@@ -315,7 +370,7 @@
       <div class="wrap privacy-grid">
         <div class="reveal">
           <h2>Your voice never leaves your Mac.</h2>
-          <p>Speech recognition runs on your Mac's GPU. The optional LLM
+          <p>Speech recognition runs on your Mac. The optional LLM
             cleanup runs in Ollama, LM Studio, llama.cpp or Jan, also on your Mac, and Ollama's cloud models are blocked. There's no
             account, no telemetry and no cloud fallback. This is everything the app ever connects to:</p>
         </div>
@@ -327,6 +382,7 @@
           <div role="row"><span role="cell">LLM cleanup</span><span role="cell" class="local">localhost only</span><span role="cell">if a local LLM is set up</span></div>
           <div role="row"><span role="cell">Update check</span><span role="cell">github.com</span><span role="cell">at launch</span></div>
           <div role="row"><span role="cell">Speech models</span><span role="cell">huggingface.co</span><span role="cell">when you click Download</span></div>
+          <div role="row"><span role="cell">Apple's speech model</span><span role="cell">Apple, via macOS</span><span role="cell">only if you choose it</span></div>
           <div role="row"><span role="cell">Webhook</span><span role="cell">your URL</span><span role="cell">only if you set one</span></div>
         </div>
       </div>
@@ -377,8 +433,8 @@
           <details>
             <summary>Do I need Ollama?</summary>
             <p>No. Without it you still get formatting for each app, casing commands, file tags,
-              lists, punctuation and snippets. Ollama adds an optional cleanup pass for rambling
-              or casual speech, and it also runs on your Mac. Ollama's cloud models are hidden and
+              lists, punctuation and snippets. Ollama (or LM Studio, llama.cpp or Jan) adds an
+              optional cleanup pass for rambling or casual speech, also on your Mac. Ollama's cloud models are hidden and
               never used, to keep your text private.</p>
           </details>
           <details>
@@ -393,6 +449,16 @@
             <p>Any app you can paste into. Terminals, Claude Code, Cursor, VS Code, Slack, email
               and browsers each get their own formatting, and you can set a mode for any other
               app.</p>
+          </details>
+          <details>
+            <summary>Does it keep everything I copy?</summary>
+            <p>Not unless you turn clipboard history on. It's off by default. When it's on, clips
+              marked private by their app are skipped, and likely passwords and tokens leave only
+              a "not stored" note. That check is a good guess, not a guarantee.</p>
+          </details>
+          <details>
+            <summary>Do the popup and prompter show up when I share my screen?</summary>
+            <p>Yes, on macOS 15 and later. Share a single window to keep them private.</p>
           </details>
           <details>
             <summary>Does it work on an Intel Mac?</summary>
@@ -426,7 +492,8 @@
           <li><strong>Allow it once</strong> <span>Open it, then click Open Anyway in System Settings →
             Privacy &amp; Security. It isn't notarized by Apple yet.</span></li>
           <li><strong>Set up</strong> <span>Follow the checklist in Settings: download a speech model
-            (Cohere Nano, 528 MB, is the default) and allow Accessibility so it can paste.</span></li>
+            (Cohere Nano, 528 MB, is the default), allow the microphone, and allow Accessibility so it
+            can paste.</span></li>
           <li><strong>Optional: add cleanup</strong> <span>Install <a href="https://ollama.com">Ollama</a>,
             then pick a small model in Settings → Modes &amp; LLM. <a href="guides.html">All setup guides</a></span></li>
         </ol>
