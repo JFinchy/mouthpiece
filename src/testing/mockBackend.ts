@@ -31,6 +31,8 @@ const PASTE_EDITS = [
 export type Scenario = {
   /// A script already in the prompter when the page loads.
   script?: string;
+  /// A checklist already in the prompter when the page loads.
+  checklist?: string;
   readiness?: { id: string; level: "ok" | "warn" | "error"; title: string; detail: string; fix: string | null }[];
   devices?: string[];
   /// The speech model in use, downloaded or not. Base by default.
@@ -307,17 +309,30 @@ export function installMockBackend() {
   // the highlight by emitting `prompter-progress`.
   const prompter: PrompterData = {
     tokens: [],
+    items: [],
+    ticked: [],
+    checking: "",
     position: 0,
     paused: true,
     speaking: false,
     error: null,
     inset: 38,
     voice_enrolled: false,
-    settings: { mode: "follow", placement: "notch", words_per_minute: 140, font_size: 24, only_my_voice: false },
+    settings: {
+      mode: "follow",
+      placement: "notch",
+      words_per_minute: 140,
+      font_size: 24,
+      only_my_voice: false,
+      use_model: true,
+    },
   };
   const loadScript = (text: string) => {
     let page = 0;
-    prompter.tokens = text.split("\n").flatMap((line) => {
+    const listing = prompter.settings.mode === "checklist";
+    prompter.items = listing ? text.split("\n").filter((line) => line.trim()) : [];
+    prompter.ticked = [];
+    prompter.tokens = (listing ? [] : text.split("\n")).flatMap((line) => {
       if (line.trim() === "---") {
         page += 1;
         return [];
@@ -337,9 +352,13 @@ export function installMockBackend() {
     prompter.paused = true;
   };
   if (scenario.script) loadScript(scenario.script);
+  if (scenario.checklist) {
+    prompter.settings.mode = "checklist";
+    loadScript(scenario.checklist);
+  }
   const progressed = () => {
-    const { position, paused, speaking, error } = prompter;
-    void emit("prompter-progress", { position, paused, speaking, error });
+    const { position, paused, speaking, error, ticked, checking } = prompter;
+    void emit("prompter-progress", { position, paused, speaking, error, ticked, checking });
   };
 
   const handlers: Record<string, (args: Record<string, Json>) => Json> = {
@@ -362,7 +381,12 @@ export function installMockBackend() {
       return null;
     },
     prompter_jump: (args) => {
-      prompter.position = Number(args.position);
+      const at = Number(args.position);
+      if (prompter.items.length) {
+        prompter.ticked = prompter.ticked.includes(at)
+          ? prompter.ticked.filter((i) => i !== at)
+          : [...prompter.ticked, at];
+      } else prompter.position = at;
       progressed();
       return null;
     },

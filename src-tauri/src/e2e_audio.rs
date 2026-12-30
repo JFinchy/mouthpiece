@@ -1505,3 +1505,81 @@ fn prompter_follows_a_script_read_aloud() {
         assert!(lag < 2.0, "highlight trailed by {lag:.1}s");
     }
 }
+
+/// The prompter's checklist end to end: spoken audio through Silero, phrase
+/// cutting, the quick Whisper pass and the judge. A point put off at the
+/// start must not be ticked until it's actually made. DW_E2E_LLM names a
+/// local model to judge instead of keywords.
+#[test]
+#[ignore = "needs macOS `say` and a Whisper model; run with `bun run test:audio`"]
+fn prompter_ticks_off_a_checklist_read_aloud() {
+    let model = model_path();
+    assert!(model.exists(), "no Whisper model at {}", model.display());
+    let vad_model = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/silero_vad.onnx");
+    // What's said, and which items should be ticked once it has been.
+    let sentences: [(&str, &[usize]); 5] = [
+        ("We will come back to pricing later.", &[]),
+        ("Thanks for joining, it is good to see everyone.", &[]),
+        (
+            "We built it because nothing else worked without the internet.",
+            &[1],
+        ),
+        (
+            "The pricing is ten dollars a month for each person.",
+            &[1, 0],
+        ),
+        (
+            "On the roadmap for next quarter is support for Windows.",
+            &[1, 0, 2],
+        ),
+    ];
+    let items =
+        crate::prompter_checklist::parse("Pricing\nWhy we built it\nRoadmap for next quarter")
+            .unwrap();
+    let dir = std::env::temp_dir().join(format!("dw-audio-checklist-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let engine = WhisperEngine::new("e2e".into(), model);
+    engine.ensure_loaded().expect("model failed to load");
+    let vad = crate::live::vad_from_model(&vad_model).expect("VAD failed to load");
+    let mut phrases = crate::prompter::Phrases::default();
+    let llm = std::env::var("DW_E2E_LLM").ok();
+    let ask = |prompt: &str| {
+        let answer = crate::llm::judge_text(prompt, llm.as_deref().unwrap_or_default(), 120);
+        println!("  model: {answer:?}");
+        answer
+    };
+
+    let mut ticked: Vec<usize> = Vec::new();
+    let mut before = String::new();
+    for (i, (sentence, expected)) in sentences.iter().enumerate() {
+        let wav = dir.join(format!("{i}.wav"));
+        speak(sentence, &wav).unwrap();
+        let mut audio = crate::stt::load_samples_16k_mono(&wav).unwrap();
+        audio.extend(std::iter::repeat_n(0.0f32, 2 * 16_000));
+        let mut heard = false;
+        for frame in audio.chunks_exact(512) {
+            vad.accept_waveform(frame);
+            let phrase = phrases.push(frame, vad.detected());
+            vad.clear();
+            let Some(clip) = phrase else { continue };
+            let text = engine.transcribe_for_prompter(&clip, None).unwrap();
+            let text = crate::stt::strip_non_speech(&text);
+            println!("  heard: {text}");
+            heard |= !text.trim().is_empty();
+            let open: Vec<usize> = (0..items.len()).filter(|i| !ticked.contains(i)).collect();
+            crate::prompter_checklist::judge(
+                &items,
+                &open,
+                &format!("{before} {text}"),
+                llm.as_ref().map(|_| &ask as crate::prompter_checklist::Ask),
+                &mut |item| ticked.push(item),
+            )
+            .unwrap();
+            before = text;
+        }
+        println!("  after sentence {}: ticked {ticked:?}", i + 1);
+        assert!(heard, "nothing recognized for “{sentence}”");
+        assert_eq!(ticked, *expected, "after “{sentence}”");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

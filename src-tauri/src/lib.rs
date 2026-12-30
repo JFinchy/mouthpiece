@@ -56,6 +56,7 @@ mod popup;
 mod privacy;
 mod project;
 mod prompter;
+mod prompter_checklist;
 mod prompter_script;
 mod punctuation;
 mod readiness;

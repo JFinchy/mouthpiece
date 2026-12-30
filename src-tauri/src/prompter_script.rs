@@ -364,7 +364,7 @@ fn strip_markdown(line: &str) -> String {
 /// The comparable words in a piece of text: lowercase, split at
 /// punctuation and camelCase humps, so `paste_text`, "paste text" and
 /// `pasteText` all match, with small number words as digits.
-fn normalize(text: &str) -> Vec<String> {
+pub(crate) fn normalize(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut lower_before = false;
@@ -419,7 +419,7 @@ fn number(word: String) -> String {
 }
 
 /// Whether a heard word is close enough to a script word.
-fn similar(heard: &str, written: &str) -> bool {
+pub(crate) fn similar(heard: &str, written: &str) -> bool {
     if heard == written {
         return true;
     }
