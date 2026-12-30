@@ -2,7 +2,9 @@
 //!
 //! With Compare mode on, starting a dictation also starts Superwhisper and
 //! Wispr Flow, and stopping stops them, so all three hear the same speech
-//! from the same mic. Mouthpiece doesn't paste its own result. Once all
+//! from the same mic. Only Mouthpiece pastes: the keys the other two send
+//! are dropped while a run is active (`compare_block.rs`). If macOS won't
+//! allow that, they paste and Mouthpiece holds back instead. Once all
 //! three are done, the three transcripts (plus raw speech text, timings and
 //! a copy of the audio) go into `comparisons/runs.jsonl` in the app's data
 //! folder, one JSON object per line, for side-by-side analysis.
@@ -41,6 +43,11 @@ const OURS_TIMEOUT: Duration = Duration::from_secs(120);
 /// Flow is a cloud service and Superwhisper may run a big local model.
 const THEIRS_TIMEOUT: Duration = Duration::from_secs(45);
 const POLL: Duration = Duration::from_millis(500);
+/// The same, for a dictation that was deleted: nothing is kept, we only
+/// wait so the block outlasts their paste.
+const DISCARDED_TIMEOUT: Duration = Duration::from_secs(15);
+/// An app can save its result a moment before it pastes it.
+const PASTE_GRACE: Duration = Duration::from_secs(3);
 /// Clock slack when matching the other apps' history entries to this run:
 /// they may stamp a dictation a moment before our own start time.
 const SLACK_SECS: i64 = 3;
@@ -83,6 +90,9 @@ struct Run {
     started: chrono::DateTime<chrono::Utc>,
     superwhisper: bool,
     flow: bool,
+    /// Stops the other apps pasting while the run lasts. `None` if macOS
+    /// wouldn't allow it.
+    block: Option<crate::compare_block::Hold>,
     _guard: ActiveRunGuard,
 }
 
@@ -90,6 +100,8 @@ struct Run {
 struct Claim {
     tx: mpsc::Sender<Ours>,
     raw: Arc<Mutex<Option<String>>>,
+    /// The other apps are blocked from pasting, so ours should be pasted.
+    paste_ours: bool,
 }
 
 #[derive(Default)]
@@ -279,6 +291,10 @@ pub fn on_start(app: &AppHandle, cfg: &crate::config::AppConfig) {
     }
     crate::applog!("compare: starting Superwhisper={superwhisper} Wispr Flow={flow_on}");
     state.active_runs.fetch_add(1, Ordering::SeqCst);
+    let block = crate::compare_block::hold();
+    if block.is_none() {
+        crate::applog!("compare: couldn't block the other apps' pasting, so not pasting ours");
+    }
     trigger_all(
         superwhisper.then_some(cfg.compare_superwhisper_trigger),
         flow_on,
@@ -290,6 +306,7 @@ pub fn on_start(app: &AppHandle, cfg: &crate::config::AppConfig) {
         started: chrono::Utc::now(),
         superwhisper,
         flow: flow_on,
+        block,
         _guard: ActiveRunGuard(app.clone()),
     });
 }
@@ -309,7 +326,14 @@ pub fn on_stop(app: &AppHandle, audio: Option<&Path>, discarded: bool) {
         false,
     );
     if discarded {
-        // `run` (and its guard) drops here.
+        // Stopping them still makes them paste what they heard.
+        if run.block.is_some() {
+            std::thread::spawn(move || {
+                wait_for_others(&run, Instant::now() + DISCARDED_TIMEOUT);
+                std::thread::sleep(PASTE_GRACE);
+                drop(run);
+            });
+        }
         return;
     }
     let dir = match comparisons_dir(app) {
@@ -333,9 +357,11 @@ pub fn on_stop(app: &AppHandle, audio: Option<&Path>, discarded: bool) {
     let duration_ms = audio.and_then(crate::stt::wav_duration_ms);
     let (tx, rx) = mpsc::channel();
     let raw = Arc::new(Mutex::new(None));
+    let app = app.clone();
     *state.claim.lock().unwrap() = Some(Claim {
         tx,
         raw: raw.clone(),
+        paste_ours: run.block.is_some(),
     });
     let stopped = Instant::now();
     std::thread::spawn(move || {
@@ -343,15 +369,8 @@ pub fn on_stop(app: &AppHandle, audio: Option<&Path>, discarded: bool) {
         // count when the collector ends or unwinds.
         let ours = rx.recv_timeout(OURS_TIMEOUT).ok();
         let raw = raw.lock().unwrap().take();
-        let deadline = stopped + THEIRS_TIMEOUT;
-        let superwhisper = run
-            .superwhisper
-            .then(|| wait_for(deadline, || find_superwhisper(run.started)))
-            .flatten();
-        let flow = run
-            .flow
-            .then(|| wait_for(deadline, || find_flow(run.started)))
-            .flatten();
+        let (superwhisper, flow) = wait_for_others(&run, stopped + THEIRS_TIMEOUT);
+        let our_text = ours.as_ref().map(|o| o.text.clone());
         let mut notes = Vec::new();
         if run.superwhisper && superwhisper.is_none() {
             notes.push("No new Superwhisper recording showed up.");
@@ -382,7 +401,61 @@ pub fn on_stop(app: &AppHandle, audio: Option<&Path>, discarded: bool) {
             Ok(()) => crate::applog!("compare: saved run {id}"),
             Err(err) => crate::applog!("compare: couldn't save run {id}: {err}"),
         }
+        if run.block.is_some() {
+            std::thread::sleep(PASTE_GRACE);
+            if let Some(ours) = our_text {
+                take_back_clipboard(
+                    &app,
+                    &ours,
+                    [&record["superwhisper"], &record["wispr_flow"]],
+                );
+            }
+        }
     });
+}
+
+/// Waits until each app in the run has saved its result, or `deadline`.
+fn wait_for_others(run: &Run, deadline: Instant) -> (Option<Value>, Option<Value>) {
+    let superwhisper = run
+        .superwhisper
+        .then(|| wait_for(deadline, || find_superwhisper(run.started)))
+        .flatten();
+    let flow = run
+        .flow
+        .then(|| wait_for(deadline, || find_flow(run.started)))
+        .flatten();
+    (superwhisper, flow)
+}
+
+/// Whether the clipboard was left holding one of the other apps' results.
+fn holds_their_text(clipboard: &str, theirs: [&Value; 2]) -> bool {
+    theirs.iter().any(|result| {
+        ["text", "raw", "formatted", "asr"].iter().any(|key| {
+            result[*key]
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty() && text.trim() == clipboard.trim())
+        })
+    })
+}
+
+/// The other apps copy their text before pasting it, so after a run the
+/// clipboard can hold theirs although ours is what was pasted.
+fn take_back_clipboard(app: &AppHandle, ours: &str, theirs: [&Value; 2]) {
+    // With "keep my clipboard" on, ours isn't meant to stay there. And
+    // reading it without permission would raise macOS's paste prompt.
+    if crate::config::load(app).keep_clipboard
+        || !crate::pasteboard::access_behavior().allows_background()
+    {
+        return;
+    }
+    let Ok(Some(current)) = crate::pasteboard::read_text() else {
+        return;
+    };
+    if current != ours && holds_their_text(&current, theirs) {
+        if let Err(err) = crate::paste::copy_text(ours) {
+            crate::applog!("compare: couldn't put our text back on the clipboard: {err}");
+        }
+    }
 }
 
 /// Whisper's raw text for the run being collected, before any formatting.
@@ -392,14 +465,15 @@ pub fn note_raw(app: &AppHandle, text: &str) {
     }
 }
 
-/// Mouthpiece's finished text, if this dictation is part of a comparison.
-/// Returns true when it was taken, in which case it isn't pasted.
+/// Hands Mouthpiece's finished text to the comparison, if this dictation is
+/// part of one. Returns true when it shouldn't be pasted, because the other
+/// apps couldn't be stopped from pasting theirs.
 pub fn claim(app: &AppHandle, ours: Ours) -> bool {
     let claim = app.state::<CompareState>().claim.lock().unwrap().take();
     match claim {
         Some(claim) => {
             let _ = claim.tx.send(ours);
-            true
+            !claim.paste_ours
         }
         None => false,
     }
@@ -643,6 +717,18 @@ mod tests {
             .with_timezone(&chrono::Utc);
         assert_eq!(flow_timestamp(at), "2026-08-24 17:22:41.055 +00:00");
         assert!(flow_timestamp(at).as_str() < "2026-08-24 17:22:41.100 +00:00");
+    }
+
+    #[test]
+    fn knows_when_the_clipboard_holds_another_apps_text() {
+        let superwhisper = json!({"text": "Ship it.", "raw": "um ship it"});
+        let flow = json!({"text": "Ship it!", "asr": null});
+        let theirs = [&superwhisper, &flow];
+        assert!(holds_their_text("um ship it", theirs));
+        assert!(holds_their_text("Ship it! ", theirs));
+        // Something the user copied, or nothing came back from an app.
+        assert!(!holds_their_text("https://example.com", theirs));
+        assert!(!holds_their_text("", [&Value::Null, &Value::Null]));
     }
 
     #[test]

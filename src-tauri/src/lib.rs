@@ -16,6 +16,7 @@ mod clipstore;
 mod cohere;
 mod commit_message;
 mod compare;
+mod compare_block;
 mod compress;
 mod config;
 mod context;

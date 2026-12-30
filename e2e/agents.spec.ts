@@ -96,8 +96,9 @@ test.describe("coding agents: settings", () => {
 
   async function openAgents(page: Page, scenario = {}) {
     await open(page, "settings", scenario);
-    await page.locator(".dw-sidebar").getByRole("button", { name: "Coding agents", exact: true }).click();
-    await expect(page.locator(".dw-page-title")).toHaveText("Coding agents");
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Integrations", exact: true }).click();
+    await page.getByRole("tab", { name: "Coding agents", exact: true }).click();
+    await expect(page.locator(".dw-page-title")).toHaveText("Integrations — delivery, webhook & coding agents");
   }
 
   test("explains the feature and shows the exact hook config @csp", async ({ page, consoleErrors: _ }) => {

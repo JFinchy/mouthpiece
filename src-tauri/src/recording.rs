@@ -870,7 +870,8 @@ pub(crate) fn process_transcript(app: &AppHandle, text: String, mut ctx: Transcr
     }
 
     // Compare mode: the text is saved next to Superwhisper's and Wispr
-    // Flow's instead of pasted, since they paste too.
+    // Flow's, and pasted as usual. Only if their pasting couldn't be
+    // blocked is ours held back.
     if !formatted.is_empty()
         && crate::compare::claim(
             app,

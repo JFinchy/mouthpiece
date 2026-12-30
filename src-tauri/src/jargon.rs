@@ -612,7 +612,7 @@ pub fn grade_jargon_explanation(
         .ok_or("That card is no longer in your deck.")?;
     let model = crate::config::load(&app).llm_model;
     let answer = crate::llm::complete_text(&grading_prompt(&card, &explanation), &model, 60)
-        .map_err(|e| format!("Grading needs a local model (Settings → LLM): {e}"))?;
+        .map_err(|e| format!("Grading needs a local model (Settings → Modes & LLM): {e}"))?;
     parse_grade(&answer)
 }
 

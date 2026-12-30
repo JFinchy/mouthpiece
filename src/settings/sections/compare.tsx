@@ -61,8 +61,8 @@ export function CompareSection() {
         Also run Superwhisper and Wispr Flow on each dictation
       </label>
       <p className="mt-1.5 text-xs opacity-60">
-        Mouthpiece starts and stops them with you, then saves all three transcripts side by side instead of pasting
-        its own. Turn off auto-paste in those apps, or dictate into a scratch note, so their text doesn't land twice.
+        Mouthpiece starts and stops them with you and saves all three transcripts side by side. Only Mouthpiece
+        pastes: while a comparison runs, keystrokes from the other two are blocked.
       </p>
       <ul className="mt-3 space-y-1 text-xs" aria-label="Apps to compare with">
         <li>

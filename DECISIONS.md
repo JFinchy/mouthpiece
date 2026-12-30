@@ -18,3 +18,19 @@
 | 2026-12-29 | Checklist: the local model decides, keywords only when there is none | A keyword can't tell covering a point from naming it, and a tick is never undone automatically | Ticking on keywords at once and letting the model add to it |
 | 2026-12-29 | One question for all open points, then a second look at each pick ("what fact did they state?") | On sample talk with qwen3.5:4b: per-point yes/no missed too much or ticked too much; the single question found points but ticked mentions; the second look removed nearly all of those | One yes/no per point; one question alone |
 | 2026-12-29 | Questions and put-off sentences are dropped before either judge | Plain rules catch them reliably and save a model call | Leaving it to the model's instructions |
+
+## Compare mode: block the other apps' keys rather than hold back ours (2026-12-28)
+
+With Compare on, Superwhisper and Wispr Flow each pasted their own result.
+While a run is active an event tap now drops key presses whose sending
+process lives in either app's bundle, and Mouthpiece pastes as usual. Real
+key presses have no sending process and pass through. Rejected: asking the
+user to turn off auto-paste in both apps (Flow is used for real dictation
+too); pasting only after they finish (adds seconds). If the tap can't be
+created, the old behaviour stays (ours is held back).
+
+## Settings sidebar: three groups, three tabbed pages (2026-12-28)
+
+Dictate / Tools / App. Modes+LLM, History+Insights and Integrations+Coding
+agents share a page with tabs; "Voice" is now "Speech model". The
+signal-chain layout is unchanged.

@@ -189,7 +189,7 @@ test.describe("widget", () => {
     await isolation.click();
     await expect.poll(() => calls(page, "set_isolated_voice_enabled")).toEqual([{ enabled: true }]);
     await expect(isolation).toHaveClass(/\bsel\b/);
-    // Switched off in Settings > Voice.
+    // Switched off in Settings > Speech model.
     await emit(page, "mic-mode-changed", false);
     await expect(standard).toHaveClass(/\bsel\b/);
   });
