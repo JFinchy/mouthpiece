@@ -133,7 +133,7 @@ const scenes = [
     refine: true,
     body: (typed) => `
       <div class="chat-name">Sam</div>
-      <div class="chat-msg">When do you want to cut 0.3?</div>
+      <div class="chat-msg">When are we cutting the release?</div>
       <div class="composer">${typed}</div>`,
     output: [{ text: "I think we should ship it tomorrow." }],
   },

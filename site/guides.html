@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Guides · Mouthpiece</title>
-  <meta name="description" content="Step-by-step Mouthpiece setup: permissions, speech models, local LLM cleanup, modes, vocabulary, the Claude Code reply hook, deep links, the webhook and meetings.">
+  <meta name="description" content="Step-by-step Mouthpiece setup: permissions, speech models, local LLM cleanup, modes, vocabulary, the clipboard, the prompter, coding agent replies, deep links, the webhook and meetings.">
   <meta property="og:title" content="Mouthpiece guides">
   <meta property="og:description" content="Set up Mouthpiece step by step, with the exact Settings labels.">
   <meta property="og:image" content="icon.png">
@@ -58,6 +58,8 @@
             <li><a href="#local-llm">Local LLM cleanup</a></li>
             <li><a href="#modes">Modes and app rules</a></li>
             <li><a href="#vocabulary">Vocabulary and snippets</a></li>
+            <li><a href="#clipboard">Clipboard</a></li>
+            <li><a href="#prompter">Prompter</a></li>
             <li><a href="#claude-code">Reply to coding agents</a></li>
             <li><a href="#deep-links">Deep links</a></li>
             <li><a href="#webhook">Output webhook</a></li>
@@ -86,8 +88,8 @@
             </li>
             <li><span><strong>Download a speech model.</strong> The checklist's
               <span class="ui-btn">Choose a model</span> button takes you to
-              <span class="path"><span>Voice</span><i>›</i><span>Whisper model</span></span>.
-              Base (57 MB) is a good start; see <a href="#whisper-model">choosing a model</a>.</span></li>
+              <span class="path"><span>Speech model</span></span>.
+              Cohere Nano (528 MB) is the default; see <a href="#whisper-model">choosing a model</a>.</span></li>
             <li><span><strong>Grant the permissions you need.</strong> Only the first two are needed
               to dictate.</span></li>
           </ol>
@@ -126,36 +128,41 @@
         <!-- Whisper model -->
         <article class="guide" id="whisper-model" aria-labelledby="whisper-model-h">
           <h2 id="whisper-model-h">Choose a speech model</h2>
-          <p class="guide-meta"><span class="path"><span>Settings</span><i>›</i><span>Voice</span><i>›</i><span>Whisper model</span></span></p>
-          <p>All three are English whisper.cpp models running on your Mac's GPU. Each row shows
-            Speed and Accuracy bars; click <span class="ui-btn">Download</span>, and the active one
-            is marked <span class="ui">Active</span>. Downloads are checked against known checksums.</p>
+          <p class="guide-meta"><span class="path"><span>Settings</span><i>›</i><span>Speech model</span></span></p>
+          <p>Every choice runs on your Mac. Click <span class="ui-btn">Download</span> on a row, and
+            the one in use is marked <span class="ui">Active</span>. Downloads are checked against
+            known checksums.</p>
           <div class="model-wrap">
             <table class="model-table">
               <thead><tr><th scope="col">Model</th><th scope="col">Size</th><th scope="col">Pick it when</th></tr></thead>
               <tbody>
-                <tr><td>Tiny (English)</td><td>32 MB</td><td>Speed matters most, or an older M1 is busy</td></tr>
-                <tr><td>Base (English)</td><td>57 MB</td><td>The default. Balanced for everyday dictation</td></tr>
-                <tr><td>Small (English)</td><td>190 MB</td><td>You want fewer misheard words and can wait a little</td></tr>
+                <tr><td>Cohere Transcribe 2 Nano</td><td>528 MB</td><td>The default for new installs. About half Whisper Base's mistakes on everyday dictation in our tests, and faster</td></tr>
+                <tr><td>Whisper Tiny (English)</td><td>32 MB</td><td>You need the smallest download</td></tr>
+                <tr><td>Whisper Base (English)</td><td>57 MB</td><td>A small download that takes your vocabulary as a hint</td></tr>
+                <tr><td>Whisper Small (English)</td><td>190 MB</td><td>Whisper with fewer misheard words, a little slower</td></tr>
+                <tr><td>Apple Speech</td><td>Managed by macOS</td><td>macOS 26 or later, and you'd rather use the system's own model</td></tr>
               </tbody>
             </table>
           </div>
           <ol class="howto">
             <li><span>Download the model you want and select it. Every model a mode uses is warmed
-              at launch, so the first dictation isn't slow.</span></li>
+              at launch, so the first dictation isn't slow. Already on Whisper from an earlier
+              version? You stay on it until you pick another.</span></li>
             <li><span>Leave <span class="ui">Transcribe while you talk</span> on (it's the default).
               Each phrase is transcribed at the pause after it, so only the last few seconds are
               left when you stop.</span></li>
             <li><span>Optional: a mode can use a different model than the rest. In
-              <span class="path"><span>Modes</span></span>, change a mode's model from
+              <span class="path"><span>Modes &amp; LLM</span><i>›</i><span>Modes</span></span>, change a mode's model from
               <span class="ui">Global model</span> to the one you want.</span></li>
           </ol>
+          <div class="note">Cohere Nano and Apple Speech don't take vocabulary hints. Your terms are
+            still applied: near-misses are corrected after transcription.</div>
         </article>
 
         <!-- Local LLM -->
         <article class="guide" id="local-llm" aria-labelledby="local-llm-h">
           <h2 id="local-llm-h">Local LLM cleanup</h2>
-          <p class="guide-meta"><span>Optional</span><span class="path"><span>Settings</span><i>›</i><span>LLM</span></span></p>
+          <p class="guide-meta"><span>Optional</span><span class="path"><span>Settings</span><i>›</i><span>Modes &amp; LLM</span><i>›</i><span>LLM</span></span></p>
           <p>Without an LLM you still get app formatting, casing, file tags, lists and snippets.
             Cleanup adds a pass for rambling or casual speech, on this Mac.</p>
           <ol class="howto">
@@ -185,7 +192,7 @@
         <!-- Modes -->
         <article class="guide" id="modes" aria-labelledby="modes-h">
           <h2 id="modes-h">Modes and app rules</h2>
-          <p class="guide-meta"><span class="path"><span>Settings</span><i>›</i><span>Modes</span></span></p>
+          <p class="guide-meta"><span class="path"><span>Settings</span><i>›</i><span>Modes &amp; LLM</span><i>›</i><span>Modes</span></span></p>
           <p>A mode decides how dictation is formatted for the app that was in front when you
             started recording. It ships with <span class="ui">CLI</span> for terminals (Terminal,
             iTerm, kitty, WezTerm, Warp), <span class="ui">Messaging</span> for Slack, Messages
@@ -218,8 +225,8 @@
           <ol class="howto">
             <li><span><strong>Add your terms.</strong> Type into
               <span class="ui">Add a term (e.g. kubectl)</span> and press Return. Or adopt a bundle
-              from <span class="ui">Vocabulary books</span> and prune it afterwards. Your terms
-              bias Whisper and are passed to the LLM.</span></li>
+              from <span class="ui">Vocabulary books</span> and prune it afterwards. Your terms fix
+              near-misses, steer Whisper, and are passed to the LLM.</span></li>
             <li><span><strong>Use names from your project.</strong> Leave
               <span class="ui">Use names from your project</span> on. The page shows the project it
               detected; it's picked up the next time you dictate in a terminal or editor inside a
@@ -235,17 +242,63 @@
           </ol>
         </article>
 
+        <!-- Clipboard -->
+        <article class="guide" id="clipboard" aria-labelledby="clipboard-h">
+          <h2 id="clipboard-h">Clipboard history and Pockets</h2>
+          <p class="guide-meta"><span>Optional</span><span class="path"><span>Settings</span><i>›</i><span>Clipboard</span></span></p>
+          <ol class="howto">
+            <li><span><strong>Turn it on</strong> with <span class="ui">Keep clipboard history</span>.
+              On recent macOS, click <span class="ui-btn">Check access</span> and choose Always Allow
+              for Mouthpiece, or use <span class="ui-btn">Open Paste from Other Apps</span>.</span></li>
+            <li><span><strong>Open the popup</strong> with <kbd>⌥V</kbd> from any app. Arrows move,
+              <kbd>↵</kbd> pastes, <kbd>⌘C</kbd> copies, <kbd>⌘T</kbd> tags, <kbd>⌘A</kbd> selects
+              everything filtered, <kbd>⌘K</kbd> lists every action and <kbd>Esc</kbd> closes.</span></li>
+            <li><span><strong>Fill a Pocket</strong> with <kbd>⌘P</kbd> in the popup, or
+              <kbd>⌃⌥⇧⌘C</kbd> to add whatever you just copied. <kbd>⌘↵</kbd> pastes the Pocket.</span></li>
+            <li><span><strong>Lock away a secret</strong> by saving a clip to the Vault as a key,
+              password or token. Opening it takes Touch ID.</span></li>
+            <li><span><strong>Read text off the screen</strong> with <kbd>⇧⌘O</kbd>: drag over a
+              region and the words are copied. No history needed.</span></li>
+          </ol>
+          <div class="note warn">Likely passwords and tokens aren't stored, but that check is a good
+            guess and can miss one. On macOS 15 and later the popup can appear in screen shares.</div>
+        </article>
+
+        <!-- Prompter -->
+        <article class="guide" id="prompter" aria-labelledby="prompter-h">
+          <h2 id="prompter-h">Read a script with the prompter</h2>
+          <p class="guide-meta"><span class="path"><span>Settings</span><i>›</i><span>Prompter</span></span></p>
+          <ol class="howto">
+            <li><span><strong>Paste your script</strong>, or use <span class="ui-btn">Open file…</span>
+              for a <code>.md</code> or <code>.txt</code>. <code>[Square brackets]</code> are cues you
+              don't read, and a line with <code>---</code> starts a new page.</span></li>
+            <li><span><strong>Choose how it moves:</strong> <span class="ui">Follow my words</span>,
+              <span class="ui">Scroll while I talk</span>, <span class="ui">Fixed speed (no microphone)</span>
+              or <span class="ui">Checklist: tick off what I cover</span>. Then where it sits:
+              <span class="ui">Under the camera</span>, <span class="ui">Floating</span> or
+              <span class="ui">Full screen</span>.</span></li>
+            <li><span>Click <span class="ui-btn">Show prompter</span>, then
+              <span class="ui-btn">Start</span>. The mic is only attached while it's running. Click
+              the panel once to drive it with Space, the arrows or a presentation remote.</span></li>
+          </ol>
+          <div class="note">For a checklist, a local model (the one used for cleanup) judges whether
+            you really covered a point. Without one, keywords are matched; add
+            <code>[words]</code> after a point to help.</div>
+          <div class="note warn">On macOS 15 and later the panel shows in screen shares. Share a
+            single window to keep it private.</div>
+        </article>
+
         <!-- Coding agents -->
         <article class="guide" id="claude-code" aria-labelledby="claude-code-h">
           <h2 id="claude-code-h">Reply to a waiting coding agent</h2>
-          <p class="guide-meta"><span>About 2 minutes</span><span class="path"><span>Settings</span><i>›</i><span>Coding agents</span></span></p>
+          <p class="guide-meta"><span>About 2 minutes</span><span class="path"><span>Settings</span><i>›</i><span>Integrations</span><i>›</i><span>Coding agents</span></span></p>
           <p>Works with Claude Code, Codex, Gemini CLI, OpenCode and Aider. When an agent finishes
             or asks for permission, the widget shows "Claude is waiting · <em>folder</em>" (or
             Codex, Gemini and so on). Press the reply shortcut, answer out loud, and the text goes
             to that agent's terminal, then you're back where you were. With several waiting, the
             pill shows "+2" and clicking it lets you pick one.</p>
           <ol class="howto">
-            <li><span>Open <span class="path"><span>Coding agents</span><i>›</i><span>Connect an agent</span></span>
+            <li><span>Open <span class="path"><span>Integrations</span><i>›</i><span>Coding agents</span><i>›</i><span>Connect an agent</span></span>
               and pick your agent's button: <span class="ui-btn">Claude Code</span>,
               <span class="ui-btn">Codex</span>, <span class="ui-btn">Gemini CLI</span>,
               <span class="ui-btn">OpenCode</span> or <span class="ui-btn">Aider</span>. Each shows
@@ -285,7 +338,7 @@
           </ol>
           <h3>Talk to an agent by its folder name</h3>
           <p>Turn on <span class="ui">Send a dictation to an agent when it starts with the agent's
-            folder name</span> under <span class="path"><span>Coding agents</span><i>›</i><span>Talk to an agent by name</span></span>.
+            folder name</span> under <span class="path"><span>Integrations</span><i>›</i><span>Coding agents</span><i>›</i><span>Talk to an agent by name</span></span>.
             Then, with your normal dictation shortcut and from any app, say "to esc pause, rerun
             the tests, send it", "tell api to commit" or "hey web: what's left?". The dictation
             goes to the agent working in that folder instead of the cursor. The end of the folder
@@ -407,7 +460,7 @@ HTTPServer(("127.0.0.1", 8787), H).serve_forever()'</pre>
           <p class="guide-meta"><span class="path"><span>Settings</span><i>›</i><span>Meetings</span></span><span class="tag tag-testing">Phase 2 in testing</span></p>
           <ol class="howto">
             <li><span><strong>Enroll your voice</strong> once, so your turns are labelled "You":
-              <span class="path"><span>Voice</span><i>›</i><span>Voice Isolation</span></span> ›
+              <span class="path"><span>Speech model</span><i>›</i><span>Voice Isolation</span></span> ›
               <span class="ui-btn">Enroll voice</span>, then speak naturally for a few seconds and
               press Stop.</span></li>
             <li><span>Set <span class="ui">People in the meeting</span> if you know it. Setting the
@@ -421,6 +474,9 @@ HTTPServer(("127.0.0.1", 8787), H).serve_forever()'</pre>
               shows "Record <em>App</em>?" in the widget, and "Call ended · Stop?" afterwards.</span></li>
             <li><span>You can keep dictating with push-to-talk while it records; those words are
               kept out of the meeting.</span></li>
+            <li><span><strong>Already have a recording?</strong> Click
+              <span class="ui-btn">Transcribe a file…</span> and pick an audio or video file, up to
+              2.5 hours.</span></li>
             <li><span>Click <span class="ui-btn">Stop meeting</span>. When transcription finishes,
               the meeting appears under <span class="ui">Transcripts</span> with View, Copy, Open
               and Delete. Transcripts are Markdown files in the app's data folder, behind the

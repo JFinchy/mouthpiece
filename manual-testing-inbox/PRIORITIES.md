@@ -82,6 +82,7 @@ place with a one-line note.
 
 ## Minor
 
+- [ ] Website brought up to date with the app (wording, guide steps, roadmap) - see `website-refresh.md`
 - [ ] Settings sidebar groups and tabs - see `settings-sidebar-groups.md`
 - [ ] Vocabulary list: colours by set, filter, sort, new words at the bottom - see `vocabulary-sets.md`
 - [ ] Structure long prompts (Goal / Context / Constraints / Done when) - see `structured-prompts.md`

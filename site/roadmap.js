@@ -9,10 +9,10 @@
 const STAGES = [
   { head: "Shipped", sub: "Foundations" },
   { head: "Shipped", sub: "Agents era" },
-  { head: "In testing", sub: "Built, verifying" },
-  { head: "Now & next", sub: "Agent fleet" },
-  { head: "Then", sub: "Polish & teams" },
-  { head: "Later", sub: "Design & research" },
+  { head: "In testing", sub: "Voice & meetings" },
+  { head: "In testing", sub: "Agent fleet" },
+  { head: "In testing", sub: "Around dictation" },
+  { head: "Next", sub: "Planned & research" },
 ];
 
 const LANES = ["Agents", "Context", "Dictation", "Modes & automation", "Voice & meetings", "Trust & local AI"];
@@ -43,38 +43,38 @@ const NODES = [
   },
   {
     id: "fleet", label: "Many agents at once", title: "Several agents at once",
-    lane: 0, col: 3, status: "testing", order: 1,
-    what: "Address an agent by its folder name (“to esc-pause: rerun the tests, send it”), a menu of waiting agents instead of a single pill, replies into Orca terminals through <code>orca terminal send</code>, and the right iTerm or Terminal tab picked by its tty.",
+    lane: 0, col: 3, status: "testing",
+    what: "Address an agent by its folder name (“tell api to rerun the tests”), a menu of waiting agents instead of a single pill, replies into Orca terminals through <code>orca terminal send</code>, and the right iTerm or Terminal tab picked by its tty.",
     why: "Running several coding agents in parallel is becoming normal; the voice layer has to know which one you mean.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "ROADMAP.md",
+    note: "In the app. Still being checked by hand.", source: "ROADMAP.md",
   },
   {
     id: "mcp", label: "CLI + MCP server", title: "mouthpiece CLI and MCP server",
-    lane: 0, col: 3, status: "testing", order: 2,
+    lane: 0, col: 3, status: "testing",
     what: "<code>mouthpiece listen</code> prints a transcript to stdout. An MCP <code>ask_user</code> tool lets an agent ask you a question by voice, and <code>add_vocabulary</code> lets it teach Mouthpiece project terms.",
     why: "Lets agents and scripts use Mouthpiece directly, instead of only receiving pasted text.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "ROADMAP.md",
+    note: "In the app. Still being checked by hand.", source: "ROADMAP.md",
   },
   {
     id: "more-hooks", label: "Hooks for more agents", title: "Hooks for more agents",
-    lane: 0, col: 3, status: "testing", order: 4,
+    lane: 0, col: 3, status: "testing",
     what: "The waiting pill and reply shortcut for Codex, Gemini CLI, OpenCode and Aider, not just Claude Code.",
     why: "Reply-to-agent shouldn't depend on which agent you use.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "ROADMAP.md",
+    note: "In the app. Still being checked by hand.", source: "ROADMAP.md",
   },
   {
     id: "more-errors", label: "More error sources", title: "“Attach the error” from more terminals",
-    lane: 0, col: 4, status: "planned", order: 7,
+    lane: 0, col: 5, status: "planned", order: 3,
     what: "Read the latest error from Ghostty, Warp and VS Code's terminal too. Today it reads Terminal and iTerm2, otherwise the clipboard.",
     why: "The command is only as good as the terminals it can see.",
-    note: "One of the smaller items in the next phase.", source: "ROADMAP.md",
+    note: "Needs testing in those apps before choosing an approach.", source: "ROADMAP.md",
   },
 
   // ---- Context
   {
     id: "vocab", label: "Developer vocabulary", title: "Developer vocabulary",
     lane: 1, col: 0, status: "shipped",
-    what: "An editable list of developer terms (plus one-click vocabulary books) that biases Whisper toward words like <code>kubectl</code> and is passed to the LLM so it doesn't “fix” them.",
+    what: "An editable list of developer terms (plus one-click vocabulary books). Near-misses like <code>Tan Stack</code> are fixed after transcription, Whisper takes the list as a hint, and the LLM sees it so it doesn't “fix” them.",
     why: "General dictation mangles jargon.",
     source: "FEATURES.md",
   },
@@ -94,38 +94,52 @@ const NODES = [
   },
   {
     id: "point", label: "Point at context", title: "Context you can point at",
-    lane: 1, col: 3, status: "testing", order: 3,
+    lane: 1, col: 3, status: "testing",
     what: "“This” means the selected text, “look at this” attaches a screenshot of the front window, “attach the diff” adds your changes, and “line 42 of the paste file” becomes <code>@src-tauri/src/paste.rs:42</code>.",
     why: "Half of a good prompt is the context; you should be able to point at it instead of copying it.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "BACKLOG.md",
+    note: "In the app. Still being checked by hand.", source: "BACKLOG.md",
   },
   {
     id: "structured", label: "Structured prompts", title: "Structured prompts from long rambles",
-    lane: 1, col: 4, status: "testing", order: 5,
+    lane: 1, col: 3, status: "testing",
     what: "Long dictations to a coding agent get a light structure (goal, context, constraints, done when), keeping every requirement and adding nothing.",
     why: "Thinking out loud is fast; agents work better with a tidy brief.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "BACKLOG.md",
+    note: "In the app. Still being checked by hand.", source: "BACKLOG.md",
   },
   {
     id: "repo-config", label: "Per-repo config", title: "Per-repo .mouthpiece.json",
-    lane: 1, col: 4, status: "testing", order: 6,
+    lane: 1, col: 3, status: "testing",
     what: "A <code>.mouthpiece.json</code> committed to a repo with team vocabulary and spoken replacements, picked up whenever you work in that repo. Vocabulary applies on its own; replacements only once you allow that exact file. Your own settings win.",
     why: "Shares a team's terms, and every repo carrying the file tells whoever clones it about Mouthpiece.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "BACKLOG.md",
+    note: "In the app. Still being checked by hand.", source: "BACKLOG.md",
   },
   {
     id: "commit-msg", label: "Commit-message help", title: "Commit-message help",
-    lane: 1, col: 4, status: "testing", order: 7,
+    lane: 1, col: 3, status: "testing",
     what: "Draft a commit message from the staged diff and what you say about it.",
     why: "A small, frequent chore that already has all its context in the repo.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "ROADMAP.md",
+    note: "In the app. Still being checked by hand.", source: "ROADMAP.md",
+  },
+  {
+    id: "clipboard", label: "Clipboard & Pockets", title: "Clipboard history and Pockets",
+    lane: 1, col: 4, status: "testing",
+    what: "An opt-in, searchable clipboard history with tags, transforms and a popup on ⌥V. Pockets are named shortlists you paste in one go.",
+    why: "What you dictate and what you copy end up in the same prompt.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
+  },
+  {
+    id: "ocr", label: "Text from the screen", title: "Read text from the screen or an image",
+    lane: 1, col: 4, status: "testing",
+    what: "⇧⌘O and drag over a region, or read a copied image. macOS does the recognition on device. Copied screenshots can also be shrunk before pasting.",
+    why: "An error in a screenshot is no use to a terminal until it's text.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
   },
 
   // ---- Dictation
   {
     id: "whisper", label: "Local whisper.cpp", title: "Local dictation with whisper.cpp",
     lane: 2, col: 0, status: "shipped",
-    what: "Push-to-talk dictation with whisper.cpp on Metal. Tiny, Base and Small English models, verified downloads, warm-loaded at launch.",
+    what: "Push-to-talk dictation with whisper.cpp on Metal. Tiny, Base and Small English models, verified downloads, warm-loaded at launch. New installs now default to Cohere Transcribe 2 Nano.",
     why: "Fast enough to feel instant, with nothing leaving the Mac.",
     source: "FEATURES.md",
   },
@@ -140,29 +154,50 @@ const NODES = [
     id: "live", label: "Live transcription", title: "Transcribe while you talk",
     lane: 2, col: 1, status: "shipped",
     what: "Voice activity detection cuts audio at your pauses and transcribes each phrase in the background, with live drafts in the widget. Only the tail is left when you stop.",
-    why: "Text is ready about a quarter of a second after you stop, however long you talked.",
+    why: "Text is ready about a quarter of a second after you stop, even after a long ramble.",
     note: "Shipped in 0.3.", source: "FEATURES.md",
   },
   {
     id: "esc", label: "Esc pause & styles", title: "Esc pause and seven widget styles",
     lane: 2, col: 1, status: "shipped",
-    what: "Esc pauses a recording with Resume, Transcribe and Delete, and is passed on to the app in front. Seven widget styles, from Minimal to Notch to Live caption.",
+    what: "Esc pauses a recording with Resume, Transcribe and Delete, and closes an empty one. It reaches the app in front too, unless you switch that off. Seven widget styles, from Minimal to Notch to Live caption.",
     why: "Interruptions happen mid-sentence; throwing the recording away shouldn't be the only option.",
     source: "FEATURES.md",
   },
   {
     id: "punctuation", label: "Spoken punctuation", title: "Spoken code punctuation",
-    lane: 2, col: 4, status: "testing", order: 7,
+    lane: 2, col: 3, status: "testing",
     what: "Say “open paren”, “fat arrow”, “double colon” or “triple equals” and get <code>(</code>, <code>=&gt;</code>, <code>::</code>, <code>===</code>. Only phrases nobody says in ordinary prose.",
     why: "Some code is easier to say than to describe.",
-    note: "Built on 2026-11-06; waiting for a hands-on check before release.", source: "ROADMAP.md",
+    note: "In the app. Still being checked by hand.", source: "ROADMAP.md",
   },
   {
     id: "parakeet", label: "Parakeet model", title: "Parakeet as an alternative speech model",
     lane: 2, col: 5, status: "research",
     what: "NVIDIA's Parakeet via <code>parakeet-rs</code>. A first spike on an M1 Pro found it about 2x slower than whisper.cpp on Metal and over 10x larger, with comparable accuracy on clean audio.",
     why: "It may still win on hard audio (noise, accents). The next step is a harder audio test, not integration.",
-    note: "Research only.", source: "BACKLOG.md",
+    note: "Research only. Measured before Cohere Nano became the default.", source: "BACKLOG.md",
+  },
+  {
+    id: "cohere", label: "Cohere Nano", title: "Cohere Transcribe 2 Nano",
+    lane: 2, col: 4, status: "testing",
+    what: "The default speech model for new installs (528 MB), running through transcribe.cpp on the GPU.",
+    why: "About half Whisper Base's mistakes on everyday dictation in our tests, and faster.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
+  },
+  {
+    id: "apple-speech", label: "Apple Speech", title: "Apple's on-device speech model",
+    lane: 2, col: 4, status: "testing",
+    what: "macOS 26's own speech model as a choice beside Cohere and Whisper.",
+    why: "No download to manage, for people who'd rather use the system's model.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
+  },
+  {
+    id: "newer-models", label: "Newer speech models", title: "Speech models after Cohere Nano",
+    lane: 2, col: 5, status: "research",
+    what: "Sounds-like vocabulary correction for models that take no hints, a real-microphone accuracy pass, and whether a larger Cohere model earns a place.",
+    why: "The default model can't be told your jargon in advance.",
+    note: "Research only.", source: "ROADMAP.md",
   },
 
   // ---- Modes & automation
@@ -189,7 +224,7 @@ const NODES = [
   },
   {
     id: "link-optout", label: "Link opt-out", title: "Opt-out for deep links starting a recording",
-    lane: 3, col: 3, status: "planned",
+    lane: 3, col: 5, status: "planned", order: 2,
     what: "A setting to stop links from starting the microphone at all, for people who never script it.",
     why: "Links already need this install's token; an off switch removes the path entirely.",
     note: "Production-readiness item 3.", source: "ROADMAP.md",
@@ -222,21 +257,21 @@ const NODES = [
     lane: 4, col: 2, status: "testing",
     what: "System audio next to your mic on macOS 14.4+ (headphones just work), an echo gate for speakers, push-to-talk during a meeting, call detection prompts, and speaker names read from Meet, Slack Huddle, Teams and Zoom windows.",
     why: "Most meetings are calls, and “Speaker 2” isn't a name.",
-    note: "Built 2026-11-05; awaiting a manual end-to-end check.", source: "ROADMAP.md",
+    note: "In the app. Still being checked by hand.", source: "ROADMAP.md",
   },
   {
     id: "isolated", label: "Isolated Voice", title: "Isolated Voice",
     lane: 4, col: 2, status: "testing",
-    what: "Filters a recording down to your voice before Whisper sees it, using voice enrollment and speaker embeddings, so a second person talking is rejected, not just background noise.",
+    what: "Filters a recording down to your voice before it's transcribed, using voice enrollment and speaker embeddings, so a second person talking is rejected, not just background noise.",
     why: "Open-plan offices and shared rooms.",
-    note: "Both phases built; needs real enrollment and threshold tuning.", source: "ROADMAP.md",
+    note: "In the app; needs enrollment and threshold tuning with real voices.", source: "ROADMAP.md",
   },
   {
     id: "always-on", label: "Always-on listening", title: "Always-on listening",
     lane: 4, col: 2, status: "testing",
     what: "Say “Mouthpiece, …” to dictate hands-free. Only your enrolled voice is acted on, it pastes only after the wake phrase, sleeps after 10 idle minutes and pauses during calls.",
     why: "Hands-free dictation without typing a side conversation into your editor.",
-    note: "Built; frozen until manually verified.", source: "ROADMAP.md",
+    note: "In the app, opt-in. Frozen until it has been checked by hand.", source: "ROADMAP.md",
   },
   {
     id: "command-mode", label: "Command Mode", title: "Command Mode",
@@ -251,6 +286,27 @@ const NODES = [
     what: "Continuous, full-duplex voice with local text-to-speech, and a Socratic “rubber duck” mode that asks questions instead of writing code.",
     why: "The long-term vision from the product spec.",
     note: "Nothing started; everything else is groundwork.", source: "PRODUCT_SPEC.md",
+  },
+  {
+    id: "prompter", label: "Prompter", title: "A prompter that follows your voice",
+    lane: 4, col: 4, status: "testing",
+    what: "A script under the camera, floating or full screen, that keeps pace with what you say, scrolls while you talk or runs at a fixed speed.",
+    why: "Reading a script shouldn't mean looking away from the camera.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
+  },
+  {
+    id: "checklist", label: "Checklist mode", title: "Prompter checklist",
+    lane: 4, col: 4, status: "testing",
+    what: "List your points and each is ticked off once you've covered it, judged by a local model or by keywords.",
+    why: "Some talks have points, not a script.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
+  },
+  {
+    id: "files", label: "Transcribe a file", title: "Transcribe audio and video files",
+    lane: 4, col: 4, status: "testing",
+    what: "Pick a recording, up to 2.5 hours, and get a Markdown transcript split by speaker.",
+    why: "Not every meeting was recorded by Mouthpiece.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
   },
 
   // ---- Trust & local AI
@@ -291,17 +347,17 @@ const NODES = [
   },
   {
     id: "notarize", label: "Notarization", title: "Notarization",
-    lane: 5, col: 3, status: "planned",
+    lane: 5, col: 5, status: "planned", order: 1,
     what: "Notarize releases with an Apple Developer account, so the first launch doesn't need System Settings › Open Anyway.",
     why: "The biggest bump in installing today.",
     note: "Production-readiness item 2. Needs a paid Apple Developer account.", source: "ROADMAP.md",
   },
   {
-    id: "codesign", label: "Stable codesigning", title: "Stable local codesigning identity",
-    lane: 5, col: 4, status: "planned",
-    what: "Sign development builds with one consistent self-signed certificate, so macOS stops revoking the Accessibility grant on every rebuild.",
-    why: "A changed signature has silently stopped pasting before.",
-    note: "Touches Keychain trust settings, so it's done live rather than unsupervised.", source: "ROADMAP.md",
+    id: "vault", label: "Encrypted Vault", title: "The Vault",
+    lane: 5, col: 4, status: "testing",
+    what: "Clips saved as a key, password or token are encrypted, opened with Touch ID, masked in lists and locked after two idle minutes.",
+    why: "A clipboard history shouldn't be where secrets pile up in plain text.",
+    note: "In the app. Still being checked by hand.", source: "FEATURES.md",
   },
 ];
 
@@ -324,6 +380,15 @@ const EDGES = [
   ["whisper", "commands"],
   ["whisper", "live"],
   ["whisper", "parakeet"],
+  ["whisper", "cohere"],
+  ["whisper", "apple-speech"],
+  ["cohere", "newer-models"],
+  ["vocab", "clipboard"],
+  ["clipboard", "ocr"],
+  ["clipboard", "vault"],
+  ["live", "prompter"],
+  ["prompter", "checklist"],
+  ["meeting2", "files"],
   ["commands", "punctuation"],
   ["modes", "modes-ui"],
   ["modes", "repo-config"],
@@ -338,7 +403,6 @@ const EDGES = [
   ["local-servers", "config-agent"],
   ["hardened", "notarize"],
   ["mic-perm", "notarize"],
-  ["notarize", "codesign"],
 ];
 
 // ---------------------------------------------------------------- render
@@ -497,7 +561,7 @@ function render() {
       el("text", { class: "col-head", x: x + 9, y: 28 }, back).textContent = s.head;
       el("text", { class: "col-sub", x: x + 9, y: 48 }, back).textContent = s.sub;
     });
-    const todayX = L.left + 3 * L.colW - 9;
+    const todayX = L.left + 5 * L.colW - 9;
     el("line", { x1: todayX, y1: 58, x2: todayX, y2: L.height, stroke: "var(--amber)", "stroke-width": 1, "stroke-dasharray": "3 4", opacity: 0.7 }, back);
     el("text", { class: "col-head", x: todayX - 6, y: 66, "text-anchor": "end", fill: "var(--amber)", style: "fill: var(--amber)" }, back).textContent = "Today";
     LANES.forEach((name, lane) => {

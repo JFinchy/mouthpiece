@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Features · Mouthpiece</title>
-  <meta name="description" content="Everything Mouthpiece does: names from your codebase, voice commands for coding agents, code-shaped output, local whisper.cpp dictation, meetings, local AI cleanup, privacy and automation.">
+  <meta name="description" content="Everything Mouthpiece does: names from your codebase, voice commands for coding agents, code-shaped output, on-device dictation, meetings, clipboard tools, a voice-paced prompter, local AI cleanup, privacy and automation.">
   <meta property="og:title" content="Mouthpiece features">
   <meta property="og:description" content="The voice interface for coding agents. It knows your codebase and runs on your Mac.">
   <meta property="og:image" content="icon.png">
@@ -41,14 +41,16 @@
       <div class="wrap">
         <p class="eyebrow">Features</p>
         <h1>The voice interface for coding agents.</h1>
-        <p class="lede">It knows your codebase and runs on your Mac. Here's everything it does
-          between the key press and the paste, from your side of the microphone.</p>
+        <p class="lede">It knows your codebase and runs on your Mac, with meeting transcripts,
+          clipboard tools and a prompter alongside. Here's everything it does.</p>
         <ul class="jump" aria-label="Jump to a section">
           <li><a href="#codebase">Knows your codebase</a></li>
           <li><a href="#agents">Built for coding agents</a></li>
           <li><a href="#code">Code-shaped output</a></li>
           <li><a href="#dictation">Dictation core</a></li>
           <li><a href="#meetings">Meetings</a></li>
+          <li><a href="#clipboard">Clipboard</a></li>
+          <li><a href="#prompter">Prompter</a></li>
           <li><a href="#local-ai">Local AI cleanup</a></li>
           <li><a href="#privacy">Privacy &amp; security</a></li>
           <li><a href="#automation">Automation</a></li>
@@ -81,8 +83,9 @@
             <div>
               <dt>Developer vocabulary</dt>
               <dd>An editable term list, plus vocabulary books you adopt in one click, so
-                <code>kubectl</code> and <code>Hammerspoon</code> come out right. The LLM sees
-                your terms too, so it won't "fix" them.</dd>
+                <code>kubectl</code> and <code>Hammerspoon</code> come out right. Near-misses are
+                fixed after transcription, AI models and tools are spelled the way their makers
+                write them, and the LLM sees your terms too.</dd>
             </div>
             <div>
               <dt>Learns from your corrections</dt>
@@ -151,12 +154,25 @@
             </div>
             <div>
               <dt>Reply to a waiting agent</dt>
-              <dd>A Claude Code hook tells Mouthpiece when an agent is waiting. The widget shows
-                a pill; press <kbd>⌃⌥R</kbd>, answer, and the reply lands in that agent's window
-                while you stay where you were.</dd>
+              <dd>A hook for Claude Code, Codex, Gemini CLI, OpenCode or Aider tells Mouthpiece
+                when an agent is waiting. The widget shows a pill; press <kbd>⌃⌥R</kbd>, answer,
+                and the reply lands in that agent's window while you stay where you were. With
+                several waiting, you pick one.</dd>
+            </div>
+            <div>
+              <dt>Talk to an agent by name</dt>
+              <dd>Start a dictation with an agent's folder name ("tell api to commit", "hey web: what's left?") and it goes to that agent instead of your cursor.</dd>
+            </div>
+            <div>
+              <dt>Point at things</dt>
+              <dd>"Attach the selection", "attach the diff" and "look at this" add your selected text, your changes or a screenshot of the window. "Line 42 of the paste file" becomes <code>@src-tauri/src/paste.rs:42</code>.</dd>
+            </div>
+            <div>
+              <dt>Agents can ask you</dt>
+              <dd>The <code>mouthpiece</code> command and MCP server let an agent put a question on your screen and get your spoken answer back.</dd>
             </div>
           </dl>
-          <p class="where">Settings › Coding agents · <a href="guides.html#claude-code">Connect a coding agent</a></p>
+          <p class="where">Settings › Integrations › Coding agents · <a href="guides.html#claude-code">Connect a coding agent</a></p>
         </div>
         <div class="demo reveal">
           <div class="window" role="img" aria-label="A terminal running Claude Code. The prompt reads: The build fails after the rename, can you fix it? followed by a code block with a rustc error, then a sent marker.">
@@ -216,6 +232,14 @@
               <dd>"One… two…" becomes a numbered list. "Actually" corrects you mid-sentence. A
                 short cue like "PR checklist" pastes a saved block.</dd>
             </div>
+            <div>
+              <dt>Symbols and commit messages</dt>
+              <dd>"Open paren", "fat arrow" and "double colon" type the symbols. "Commit message: fixed the race in paste" drafts one from your staged diff with the local model.</dd>
+            </div>
+            <div>
+              <dt>Fix the last paste</dt>
+              <dd>"Fix paste, delete everything after release", replace a word, wrap it in backticks or change its casing, without reaching for the keyboard.</dd>
+            </div>
           </dl>
           <p class="where">Every phrase is listed in Settings › Dictation › Voice Commands</p>
         </div>
@@ -251,8 +275,9 @@
         <div class="feature-copy reveal">
           <p class="eyebrow">Dictation core</p>
           <h2 id="dictation-h">Fast because it starts before you stop.</h2>
-          <p>Speech recognition is whisper.cpp on your Mac's GPU (Metal). Each phrase is
-            transcribed at the pause after it, so when you stop there's only the tail left.</p>
+          <p>Speech recognition runs on your Mac's GPU: Cohere Transcribe 2 Nano by default,
+            with Whisper or Apple's model to choose instead. Each phrase is transcribed at the
+            pause after it, so when you stop there's only the tail left.</p>
           <dl class="points">
             <div>
               <dt>Transcribe while you talk</dt>
@@ -261,13 +286,18 @@
             </div>
             <div>
               <dt>Esc pauses</dt>
-              <dd>Esc while recording pauses the mic and asks: Resume, Transcribe or Delete. Esc
-                still reaches the app in front, and isn't claimed at any other time.</dd>
+              <dd>Esc while recording pauses the mic and asks: Resume, Transcribe or Delete. An
+                empty or just-started recording simply closes. Esc also reaches the app in front,
+                unless you switch that off, and isn't claimed at any other time.</dd>
             </div>
             <div>
-              <dt>Your hotkey, or double-tap Fn</dt>
-              <dd>Push-to-talk on any shortcut (⇧⌘Space by default). Double-tap Fn, like macOS
-                dictation, is an opt-in extra.</dd>
+              <dt>Hold, tap, or double-tap Fn</dt>
+              <dd>Hold your shortcut (⇧⌘Space by default) to talk, or tap it to keep recording.
+                Double-tap Fn, like macOS dictation, is an opt-in extra.</dd>
+            </div>
+            <div>
+              <dt>Keep my clipboard</dt>
+              <dd>Turn it on and whatever you had copied is back a moment after each dictation pastes.</dd>
             </div>
             <div>
               <dt>Paste as-is</dt>
@@ -287,7 +317,7 @@
                 real-Mac check before they're called done.</dd>
             </div>
           </dl>
-          <p class="where">Settings › Dictation and Settings › Voice · <a href="guides.html#whisper-model">Pick a speech model</a></p>
+          <p class="where">Settings › Dictation and Settings › Speech model · <a href="guides.html#whisper-model">Pick a speech model</a></p>
         </div>
         <div class="demo reveal">
           <p class="demo-label" id="states-label">The widget, stage by stage</p>
@@ -302,7 +332,7 @@
             </figure>
             <figure class="state" role="listitem">
               <div class="widget is-static" data-stage="transcribing" aria-hidden="true"><span class="w-rec"><span class="w-dot"></span></span><div class="w-body"><span class="w-label"></span><span class="w-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="w-time">0:00</span><span class="w-stage"><span class="w-stage-head"><span>Transcribing</span><span class="w-pct">64%</span></span><span class="w-track"><span class="w-seg w-seg-stt"><span style="width:64%"></span></span><span class="w-seg w-seg-llm"><span style="width:0%"></span></span></span></span></div><span class="w-btn w-pause"><svg viewBox="0 0 10 10" fill="currentColor"><rect x="1.5" y="1" width="2.4" height="8" rx="0.8"/><rect x="6.1" y="1" width="2.4" height="8" rx="0.8"/></svg></span><span class="w-btn w-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span></div>
-              <figcaption>Amber while Whisper finishes the tail.</figcaption>
+              <figcaption>Amber while it transcribes the last phrase.</figcaption>
             </figure>
             <figure class="state" role="listitem">
               <div class="widget is-static" data-stage="refining" aria-hidden="true"><span class="w-rec"><span class="w-dot"></span></span><div class="w-body"><span class="w-label"></span><span class="w-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="w-time">0:00</span><span class="w-stage"><span class="w-stage-head"><span>✦ Refining</span><span class="w-pct">40%</span></span><span class="w-track"><span class="w-seg w-seg-stt"><span style="width:100%"></span></span><span class="w-seg w-seg-llm"><span style="width:40%"></span></span></span></span></div><span class="w-btn w-pause"><svg viewBox="0 0 10 10" fill="currentColor"><rect x="1.5" y="1" width="2.4" height="8" rx="0.8"/><rect x="6.1" y="1" width="2.4" height="8" rx="0.8"/></svg></span><span class="w-btn w-gear"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span></div>
@@ -335,8 +365,8 @@
         <div class="feature-copy reveal">
           <p class="eyebrow">Meetings</p>
           <h2 id="meetings-h">Record a call, get a transcript split by speaker.</h2>
-          <p>Mic and system audio, recorded and transcribed on your Mac. The result is a Markdown
-            file with one paragraph per turn.</p>
+          <p>Mic and system audio, or a file you already have, transcribed on your Mac. The result
+            is a Markdown file with one paragraph per turn.</p>
           <dl class="points">
             <div>
               <dt>Your mic and the call's audio <span class="tag tag-testing">In testing</span></dt>
@@ -365,6 +395,14 @@
               <dd>Audio is flushed to disk every 5 seconds, so a quit or crash leaves a recording
                 you can still transcribe. Meetings stop at 2.5 hours, with a countdown.</dd>
             </div>
+            <div>
+              <dt>Transcribe a file</dt>
+              <dd>Pick an audio or video file, up to 2.5 hours, and get the same transcript split by speaker.</dd>
+            </div>
+            <div>
+              <dt>Names and notes</dt>
+              <dd>Rename "Speaker 1" to a person across the whole transcript, and have your local model add a summary, key points and action items.</dd>
+            </div>
           </dl>
           <p class="where">Settings › Meetings, or Start Meeting in the menu bar · <a href="guides.html#meetings">Meetings guide</a></p>
         </div>
@@ -390,6 +428,103 @@
             </div>
           </article>
           <p class="small">Example transcript. Names come from the call window when it shows them; anyone it can't match stays "Speaker N".</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Clipboard -->
+    <section class="feature flip" id="clipboard" aria-labelledby="clipboard-h">
+      <div class="wrap feature-grid">
+        <div class="feature-copy reveal">
+          <p class="eyebrow">Clipboard</p>
+          <h2 id="clipboard-h">Everything you copied, one shortcut away.</h2>
+          <p>A panel over the app you're in, driven from the keyboard. History is off until you
+            turn it on, and stays on your Mac.</p>
+          <dl class="points">
+            <div>
+              <dt>Search, tag and paste</dt>
+              <dd>Press <kbd>⌥V</kbd>. Filter by type or <code>#tag</code>, paste with Return, tag several at once, or press <kbd>⌘K</kbd> for any action.</dd>
+            </div>
+            <div>
+              <dt>Transforms</dt>
+              <dd>Pretty-print JSON, strip terminal colour codes, decode Base64 or a JWT, wrap in a code fence or flatten to one line as you paste.</dd>
+            </div>
+            <div>
+              <dt>Pockets</dt>
+              <dd>Named shortlists that don't expire. Paste a Pocket all at once, or one clip for each <kbd>⌘V</kbd>.</dd>
+            </div>
+            <div>
+              <dt>Vault</dt>
+              <dd>Save a clip as a key, password or token and it's encrypted, opened with Touch ID and locked after two idle minutes.</dd>
+            </div>
+            <div>
+              <dt>Text from the screen</dt>
+              <dd>Press <kbd>⇧⌘O</kbd>, drag over a region, and the words are on your clipboard. Images work too, read by macOS on device.</dd>
+            </div>
+            <div>
+              <dt>Smaller screenshots</dt>
+              <dd>Optionally shrink a copied screenshot before you paste it.</dd>
+            </div>
+            <div>
+              <dt>Secrets stay out</dt>
+              <dd>Clips marked private are skipped, and likely passwords and tokens leave only a "not stored" note. A good guess, not a guarantee.</dd>
+            </div>
+          </dl>
+          <p class="where">Settings › Clipboard · <a href="guides.html#clipboard">Turn it on</a></p>
+        </div>
+        <div class="demo reveal">
+          <figure class="shot">
+            <img src="media/popup.jpg" width="1400" height="882" loading="lazy" decoding="async"
+              alt="The clipboard popup: copied commands, JSON, links and code on the left, and a preview with paste, copy, tag and transform buttons on the right.">
+            <figcaption>The popup, with sample clips. On macOS 15 and later it shows in screen shares.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Prompter -->
+    <section class="feature" id="prompter" aria-labelledby="prompter-h">
+      <div class="wrap feature-grid">
+        <div class="feature-copy reveal">
+          <p class="eyebrow">Prompter</p>
+          <h2 id="prompter-h">Read your script and look at the camera.</h2>
+          <p>A black panel under the notch, floating or full screen. What you've read dims and
+            the next word is lit.</p>
+          <dl class="points">
+            <div>
+              <dt>Follows your words</dt>
+              <dd>It matches what you say against the script, so an aside doesn't move it and a skipped section is found again. Or scroll only while you talk, or at a fixed speed with the mic off.</dd>
+            </div>
+            <div>
+              <dt>Checklist</dt>
+              <dd>One point per line. Each is struck through once you've covered it, in any order. A local model judges whether you really made the point; without one, keywords are matched.</dd>
+            </div>
+            <div>
+              <dt>Cues and pages</dt>
+              <dd>Words in <code>[square brackets]</code> are cues you don't read. A line with <code style="white-space:nowrap">---</code> starts a new page.</dd>
+            </div>
+            <div>
+              <dt>Yours to drive</dt>
+              <dd>Space, arrows and a presentation remote work once you've clicked the panel. Until then your keyboard stays with the app in front.</dd>
+            </div>
+            <div>
+              <dt>From a terminal or an agent</dt>
+              <dd><code>mouthpiece prompt script.md</code> loads a script, paused. Nothing outside the app can start the mic.</dd>
+            </div>
+          </dl>
+          <p class="where">Settings › Prompter · <a href="guides.html#prompter">Set it up</a></p>
+        </div>
+        <div class="demo reveal">
+          <figure class="shot">
+            <img src="media/prompter.jpg" width="1400" height="369" loading="lazy" decoding="async"
+              alt="The prompter following a script: read words are dimmed and the next word is highlighted.">
+            <figcaption>Following a script.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="media/checklist.jpg" width="1400" height="622" loading="lazy" decoding="async"
+              alt="The prompter as a checklist: the first point is ticked and struck through, the next is highlighted.">
+            <figcaption>Checklist mode. On macOS 15 and later the panel shows in screen shares.</figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -431,7 +566,7 @@
                 Copy original and Use original.</dd>
             </div>
           </dl>
-          <p class="where">Settings › LLM · <a href="guides.html#local-llm">Set up local cleanup</a></p>
+          <p class="where">Settings › Modes &amp; LLM · <a href="guides.html#local-llm">Set up local cleanup</a></p>
         </div>
         <div class="demo reveal">
           <ul class="say" aria-label="Before and after cleanup">
@@ -486,7 +621,7 @@
                 change.</dd>
             </div>
           </dl>
-          <p class="where">Settings › History › Privacy</p>
+          <p class="where">Settings › History</p>
         </div>
         <div class="demo reveal">
           <div class="netlog" role="table" aria-label="Every network connection Mouthpiece makes">
@@ -495,9 +630,10 @@
             </div>
             <div role="row"><span role="cell">Your speech</span><span role="cell" class="local">this Mac</span><span role="cell">always</span></div>
             <div role="row"><span role="cell">LLM cleanup</span><span role="cell" class="local">localhost only</span><span role="cell">if a local LLM is set up</span></div>
-            <div role="row"><span role="cell">Meetings</span><span role="cell" class="local">this Mac</span><span role="cell">when you record one</span></div>
+            <div role="row"><span role="cell">Meetings, clipboard, prompter</span><span role="cell" class="local">this Mac</span><span role="cell">when you use them</span></div>
             <div role="row"><span role="cell">Update check</span><span role="cell">github.com</span><span role="cell">at launch</span></div>
             <div role="row"><span role="cell">Speech models</span><span role="cell">huggingface.co</span><span role="cell">when you click Download</span></div>
+            <div role="row"><span role="cell">Apple's speech model</span><span role="cell">Apple, via macOS</span><span role="cell">only if you choose it</span></div>
             <div role="row"><span role="cell">Webhook</span><span role="cell">your URL</span><span role="cell">only if you set one</span></div>
           </div>
         </div>
@@ -510,14 +646,21 @@
         <div class="feature-copy reveal">
           <p class="eyebrow">Automation</p>
           <h2 id="automation-h">Start it from anything, send the text anywhere.</h2>
-          <p>Deep links drive recording from Raycast, Alfred, Hammerspoon or a shell script. A
-            webhook gets every finished dictation.</p>
+          <p>Deep links drive recording from Raycast, Alfred, Hammerspoon or a shell script, a
+            command and an MCP server serve agents, and a webhook gets every finished
+            dictation.</p>
           <dl class="points">
             <div>
               <dt>Deep links</dt>
               <dd><code>start-recording</code>, <code>stop-recording</code> and
                 <code>toggle-recording</code>. Start and stop are idempotent, so a script doesn't
                 track state.</dd>
+            </div>
+            <div>
+              <dt>Command and MCP server</dt>
+              <dd><code>mouthpiece listen</code> prints one spoken answer to the terminal.
+                <code>mouthpiece mcp</code> gives agents tools to ask you, add vocabulary and, if
+                you allow it, read tagged clips.</dd>
             </div>
             <div>
               <dt>Output webhook</dt>
@@ -552,6 +695,31 @@
   <span class="v">"app_name"</span>: <span class="s">"Terminal"</span>,
   <span class="v">"mode"</span>: <span class="s">"cli"</span>
 }</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="more" aria-labelledby="more-h">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <h2 id="more-h">Also in the box.</h2>
+        </div>
+        <div class="feature-groups">
+          <div class="group reveal">
+            <h3>Jargon flash cards</h3>
+            <p>Learn the terms of your trade: quiz yourself on a spaced schedule, or explain one
+              aloud and let the local model grade it.</p>
+          </div>
+          <div class="group reveal">
+            <h3>Compare mode</h3>
+            <p>Run Superwhisper and Wispr Flow on the same words and keep all three transcripts
+              side by side. Only Mouthpiece pastes.</p>
+          </div>
+          <div class="group reveal">
+            <h3>Make it yours</h3>
+            <p>Themes, seven widget styles with a waveform you can tune, and a sidebar or
+              signal-chain layout for Settings.</p>
           </div>
         </div>
       </div>
