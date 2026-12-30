@@ -52,7 +52,7 @@ Settings shows a setup checklist until everything's in place:
    needed if you turn on copy-only delivery.
 3. **Microphone**: macOS asks on the first recording.
 4. **Optional, LLM cleanup**: install [Ollama](https://ollama.com) and
-   download a small model from Settings → LLM. Models already in LM Studio
+   download a small model from Settings → Modes & LLM. Models already in LM Studio
    or another OpenAI-compatible local server show up there too.
 
 ## Updates

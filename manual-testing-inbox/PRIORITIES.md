@@ -29,6 +29,7 @@ place with a one-line note.
 
 ## Important
 
+- [ ] Compare mode pastes only once - see `compare-single-paste.md`
 - [ ] Esc: close an empty recording, pass-through setting - see `esc-key.md`
 - [ ] Cohere Nano by default, on a real microphone - see `cohere-default.md`
 - [ ] Vocabulary spelled right without a prompt - see `vocabulary-sounds-like.md`
@@ -80,6 +81,7 @@ place with a one-line note.
 
 ## Minor
 
+- [ ] Settings sidebar groups and tabs - see `settings-sidebar-groups.md`
 - [ ] Vocabulary list: colours by set, filter, sort, new words at the bottom - see `vocabulary-sets.md`
 - [ ] Structure long prompts (Goal / Context / Constraints / Done when) - see `structured-prompts.md`
 - [ ] Spoken code symbols and commit messages - see `code-symbols-commit-messages.md`

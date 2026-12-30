@@ -116,8 +116,57 @@ kbd,
   flex-direction: column;
   gap: 2px;
   padding: 18px 10px;
+  overflow-y: auto;
   background: var(--dw-card);
   border-right: 1px solid var(--dw-border);
+}
+
+.dw-nav-group {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.dw-nav-group + .dw-nav-group {
+  margin-top: 14px;
+}
+
+.dw-nav-heading {
+  padding: 0 10px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dw-fg);
+  opacity: 0.45;
+}
+
+.dw-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--dw-border);
+}
+
+.dw-tab {
+  padding: 7px 12px;
+  margin-bottom: -1px;
+  font-size: 13px;
+  border-bottom: 2px solid transparent;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.dw-tab:hover {
+  opacity: 1;
+}
+
+.dw-tab.active {
+  opacity: 1;
+  font-weight: 700;
+  color: var(--dw-accent);
+  border-bottom-color: var(--dw-accent);
 }
 
 .dw-brand {
@@ -162,15 +211,6 @@ kbd,
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-}
-
-.dw-sidebar-foot {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--dw-border);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 .dw-page {

@@ -856,7 +856,7 @@ pub fn reply_hotkey(app: &AppHandle) {
                 crate::applog!("agents: reply shortcut pressed with no agent waiting");
                 let _ = app.emit(
                     "transcript-error",
-                    "No coding agent is waiting. Set up the hook in Settings > Coding agents."
+                    "No coding agent is waiting. Set up the hook in Settings > Integrations > Coding agents."
                         .to_string(),
                 );
                 return;

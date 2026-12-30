@@ -5,7 +5,7 @@ test.use({ viewport: { width: 880, height: 720 } });
 test.describe("Apple Speech", () => {
   test("is listed with the speech models, downloads through macOS and can be made active", async ({ page }) => {
     await open(page, "settings");
-    await page.locator(".dw-sidebar").getByRole("button", { name: "Voice", exact: true }).click();
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Speech model", exact: true }).click();
     const row = page.getByRole("listitem").filter({ hasText: "Apple Speech — built into macOS, fastest" });
     await expect(row).toContainText("Managed by macOS");
     await expect(row).toContainText("It ignores your vocabulary list");
@@ -20,7 +20,7 @@ test.describe("Apple Speech", () => {
 
   test("can be picked as a mode's model", async ({ page }) => {
     await open(page, "settings");
-    await page.locator(".dw-sidebar").getByRole("button", { name: "Modes", exact: true }).click();
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Modes & LLM", exact: true }).click();
     await expect(page.getByRole("option", { name: "Apple Speech — built into macOS, fastest" }).first()).toBeAttached();
   });
 });

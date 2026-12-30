@@ -5,7 +5,7 @@ import { shortcutLabel, type ShortcutConfig } from "../shortcut";
 import { type WaveformConfig } from "../waveformConfig";
 import { ReadinessPanel } from "./ReadinessPanel";
 import { type ReadinessFix } from "./readiness";
-import { IconAgent, IconBook, IconCards, IconChart, IconClipboard, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconPrompter, IconWave, IconWindow } from "./icons";
+import { IconBook, IconCards, IconClipboard, IconClock, IconCpu, IconGear, IconInfo, IconMic, IconPalette, IconPeople, IconPlug, IconPrompter, IconWave, IconWindow } from "./icons";
 import { type ModelStatus } from "./shared";
 import { AgentsSection } from "./sections/agents";
 import { AboutSection, LogsSection, UpdatesSection } from "./sections/app";
@@ -27,59 +27,82 @@ export type PageId =
   | "dictation"
   | "voice"
   | "vocabulary"
-  | "jargon"
-  | "clipboard"
   | "modes"
-  | "llm"
-  | "insights"
   | "history"
+  | "clipboard"
   | "meetings"
   | "prompter"
-  | "integrations"
-  | "agents"
+  | "jargon"
   | "appearance"
-  | "about"
-  | "advanced";
+  | "integrations"
+  | "advanced"
+  | "about";
 
-export const NAV: { id: PageId; label: string; icon: () => ReactElement }[] = [
-  { id: "dictation", label: "Dictation", icon: IconMic },
-  { id: "appearance", label: "Appearance", icon: IconPalette },
-  { id: "voice", label: "Voice", icon: IconWave },
-  { id: "vocabulary", label: "Vocabulary", icon: IconBook },
-  { id: "jargon", label: "Jargon", icon: IconCards },
-  { id: "clipboard", label: "Clipboard", icon: IconClipboard },
-  { id: "modes", label: "Modes", icon: IconWindow },
-  { id: "llm", label: "LLM", icon: IconCpu },
-  { id: "insights", label: "Insights", icon: IconChart },
-  { id: "history", label: "History", icon: IconClock },
-  { id: "meetings", label: "Meetings", icon: IconPeople },
-  { id: "prompter", label: "Prompter", icon: IconPrompter },
-  { id: "integrations", label: "Integrations", icon: IconPlug },
-  { id: "agents", label: "Coding agents", icon: IconAgent },
-];
+type NavEntry = { id: PageId; label: string; icon: () => ReactElement };
 
-export const FOOTER_NAV: { id: PageId; label: string; icon: () => ReactElement }[] = [
-  { id: "about", label: "About", icon: IconInfo },
-  { id: "advanced", label: "Advanced", icon: IconGear },
+export const NAV_GROUPS: { title: string; items: NavEntry[] }[] = [
+  {
+    title: "Dictate",
+    items: [
+      { id: "dictation", label: "Dictation", icon: IconMic },
+      { id: "voice", label: "Speech model", icon: IconWave },
+      { id: "vocabulary", label: "Vocabulary", icon: IconBook },
+      { id: "modes", label: "Modes & LLM", icon: IconWindow },
+      { id: "history", label: "History", icon: IconClock },
+    ],
+  },
+  {
+    title: "Tools",
+    items: [
+      { id: "clipboard", label: "Clipboard", icon: IconClipboard },
+      { id: "meetings", label: "Meetings", icon: IconPeople },
+      { id: "prompter", label: "Prompter", icon: IconPrompter },
+      { id: "jargon", label: "Jargon", icon: IconCards },
+    ],
+  },
+  {
+    title: "App",
+    items: [
+      { id: "appearance", label: "Appearance", icon: IconPalette },
+      { id: "integrations", label: "Integrations", icon: IconPlug },
+      { id: "advanced", label: "Advanced", icon: IconGear },
+      { id: "about", label: "About", icon: IconInfo },
+    ],
+  },
 ];
 
 export const PAGE_TITLE: Record<PageId, string> = {
   dictation: "Dictation",
-  voice: "Voice — Speech model & isolation",
+  voice: "Speech model & voice isolation",
   vocabulary: "Vocabulary",
-  jargon: "Jargon — flash cards for terms and phrases",
+  modes: "Modes & LLM — formatting by app, local refinement",
+  history: "History & usage",
   clipboard: "Clipboard — OCR, pockets & paste edits",
-  modes: "Modes — app-aware formatting rules",
-  llm: "LLM — local refinement",
-  insights: "Insights — usage & feature adoption",
-  history: "History",
   meetings: "Meetings — transcripts split by speaker",
   prompter: "Prompter — read a script at the camera",
-  integrations: "Integrations — delivery & webhook",
-  agents: "Coding agents",
+  jargon: "Jargon — flash cards for terms and phrases",
   appearance: "Appearance",
-  about: "About — features & how it works",
+  integrations: "Integrations — delivery, webhook & coding agents",
   advanced: "Advanced",
+  about: "About — features & how it works",
+};
+
+/// Pages that hold two things that used to be separate sidebar entries.
+export type TabId = "modes" | "llm" | "history" | "insights" | "delivery" | "agents";
+
+export const PAGE_TABS: Partial<Record<PageId, { id: TabId; label: string }[]>> = {
+  modes: [
+    { id: "modes", label: "Modes" },
+    { id: "llm", label: "LLM" },
+  ],
+  history: [
+    { id: "history", label: "History" },
+    { id: "insights", label: "Insights" },
+  ],
+  integrations: [
+    { id: "delivery", label: "Delivery & webhook" },
+    { id: "agents", label: "Coding agents" },
+  ],
 };
 
 export function NavItem({
@@ -106,7 +129,7 @@ export const FIX_PAGE: Partial<Record<ReadinessFix, PageId>> = {
   download_model: "voice",
   change_shortcut: "dictation",
   choose_microphone: "dictation",
-  pull_llm_model: "llm",
+  pull_llm_model: "modes",
 };
 
 export const FIX_NODE: Partial<Record<ReadinessFix, NodeId>> = {
@@ -160,6 +183,8 @@ export function SidebarLayout({
 }) {
   const [page, setPage] = useState<PageId>(focusNonce > 0 ? "meetings" : "dictation");
   const pageRef = useRef<HTMLDivElement>(null);
+  const [tabs, setTabs] = useState<Partial<Record<PageId, TabId>>>({});
+  const tab = tabs[page] ?? PAGE_TABS[page]?.[0].id;
 
   useEffect(() => {
     if (focusNonce > 0) {
@@ -169,7 +194,7 @@ export function SidebarLayout({
 
   useEffect(() => {
     pageRef.current?.scrollTo({ top: 0 });
-  }, [page]);
+  }, [page, tab]);
 
   return (
     <main className="dw-shell h-screen">
@@ -179,32 +204,47 @@ export function SidebarLayout({
             <IconMic />
             Mouthpiece
           </div>
-          {NAV.map((item) => (
-            <NavItem
-              key={item.id}
-              label={item.label}
-              icon={item.icon()}
-              active={page === item.id}
-              onClick={() => setPage(item.id)}
-            />
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className="dw-nav-group" role="group" aria-label={group.title}>
+              <div className="dw-nav-heading">{group.title}</div>
+              {group.items.map((item) => (
+                <NavItem
+                  key={item.id}
+                  label={item.label}
+                  icon={item.icon()}
+                  active={page === item.id}
+                  onClick={() => setPage(item.id)}
+                />
+              ))}
+            </div>
           ))}
-          <div className="dw-sidebar-foot">
-            {FOOTER_NAV.map((item) => (
-              <NavItem
-                key={item.id}
-                label={item.label}
-                icon={item.icon()}
-                active={page === item.id}
-                onClick={() => setPage(item.id)}
-              />
-            ))}
-          </div>
         </nav>
 
         <div className="dw-page" ref={pageRef}>
           <h2 className="dw-page-title">{PAGE_TITLE[page]}</h2>
           <div className="dw-page-body">
-            <ReadinessPanel onNavigate={(fix) => setPage(FIX_PAGE[fix] ?? page)} />
+            <ReadinessPanel
+              onNavigate={(fix) => {
+                setPage(FIX_PAGE[fix] ?? page);
+                if (fix === "pull_llm_model") setTabs((t) => ({ ...t, modes: "llm" }));
+              }}
+            />
+            {PAGE_TABS[page] && (
+              <div className="dw-tabs" role="tablist" aria-label={PAGE_TITLE[page]}>
+                {PAGE_TABS[page].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === t.id}
+                    className={`dw-tab ${tab === t.id ? "active" : ""}`}
+                    onClick={() => setTabs((all) => ({ ...all, [page]: t.id }))}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {page === "dictation" && (
               <>
                 <GeneralSection
@@ -231,19 +271,19 @@ export function SidebarLayout({
             )}
             {page === "jargon" && <JargonSection />}
             {page === "clipboard" && <ClipboardSection />}
-            {page === "modes" && <AppModesSection />}
-            {page === "llm" && <LlmSection />}
-            {page === "insights" && <InsightsSection />}
-            {page === "history" && <HistorySection />}
+            {tab === "modes" && <AppModesSection />}
+            {tab === "llm" && <LlmSection />}
+            {tab === "history" && <HistorySection />}
+            {tab === "insights" && <InsightsSection />}
             {page === "meetings" && <MeetingsSection focusMeetingId={focusMeetingId} onFocusHandled={onFocusHandled} />}
             {page === "prompter" && <PrompterSection />}
-            {page === "integrations" && (
+            {tab === "delivery" && (
               <>
                 <DeliverySection />
                 <WebhookSection />
               </>
             )}
-            {page === "agents" && <AgentsSection />}
+            {tab === "agents" && <AgentsSection />}
             {page === "appearance" && appearance}
             {page === "about" && (
               <>

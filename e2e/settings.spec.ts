@@ -2,30 +2,50 @@ import { calls, expect, open, test } from "./fixtures";
 
 test.use({ viewport: { width: 880, height: 720 } });
 
-const PAGES = [
+// Sidebar entry, its title, and the tabs on pages that hold two things.
+const PAGES: [string, string, string[]?][] = [
   ["Dictation", "Dictation"],
-  ["Voice", "Voice — Speech model & isolation"],
+  ["Speech model", "Speech model & voice isolation"],
   ["Vocabulary", "Vocabulary"],
+  ["Modes & LLM", "Modes & LLM — formatting by app, local refinement", ["Modes", "LLM"]],
+  ["History", "History & usage", ["History", "Insights"]],
+  ["Clipboard", "Clipboard — OCR, pockets & paste edits"],
+  ["Meetings", "Meetings — transcripts split by speaker"],
+  ["Prompter", "Prompter — read a script at the camera"],
   ["Jargon", "Jargon — flash cards for terms and phrases"],
-  ["Modes", "Modes — app-aware formatting rules"],
-  ["LLM", "LLM — local refinement"],
-  ["Insights", "Insights — usage & feature adoption"],
-  ["History", "History"],
-  ["Integrations", "Integrations — delivery & webhook"],
-  ["Coding agents", "Coding agents"],
   ["Appearance", "Appearance"],
-  ["About", "About — features & how it works"],
+  ["Integrations", "Integrations — delivery, webhook & coding agents", ["Delivery & webhook", "Coding agents"]],
   ["Advanced", "Advanced"],
-] as const;
+  ["About", "About — features & how it works"],
+];
 
 test.describe("settings", () => {
   test("every page renders without errors @csp", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings");
-    for (const [nav, title] of PAGES) {
+    await expect(page.locator(".dw-sidebar .dw-nav-item")).toHaveCount(PAGES.length);
+    for (const [nav, title, tabs = []] of PAGES) {
       await page.locator(".dw-sidebar").getByRole("button", { name: nav, exact: true }).click();
       await expect(page.locator(".dw-page-title")).toHaveText(title);
+      for (const tab of tabs) {
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
+      }
     }
     await expect(page.getByTestId("toast")).toHaveCount(0);
+  });
+
+  test("pages that were merged keep the tab you chose", async ({ page, consoleErrors: _ }) => {
+    await open(page, "settings");
+    const sidebar = page.locator(".dw-sidebar");
+    for (const group of ["Dictate", "Tools", "App"]) {
+      await expect(sidebar.getByRole("group", { name: group })).toBeVisible();
+    }
+    await sidebar.getByRole("button", { name: "History", exact: true }).click();
+    await page.getByRole("tab", { name: "Insights" }).click();
+    await sidebar.getByRole("button", { name: "Dictation", exact: true }).click();
+    await expect(page.getByRole("tablist")).toHaveCount(0);
+    await sidebar.getByRole("button", { name: "History", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Insights" })).toHaveAttribute("aria-selected", "true");
   });
 
   test("Esc passes through unless switched off", async ({ page, consoleErrors: _ }) => {
@@ -59,7 +79,7 @@ test.describe("settings", () => {
     consoleErrors: _,
   }) => {
     await open(page, "settings");
-    await page.locator(".dw-sidebar").getByRole("button", { name: "Voice", exact: true }).click();
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Speech model", exact: true }).click();
     const toggle = page.getByRole("checkbox", { name: "Transcribe while you talk" });
     await expect(toggle).toBeChecked();
 
@@ -86,7 +106,7 @@ test.describe("settings", () => {
     await expect(panel.getByTestId("readiness-paste")).toHaveCount(0);
 
     await panel.getByRole("button", { name: "Choose a model" }).click();
-    await expect(page.locator(".dw-page-title")).toHaveText("Voice — Speech model & isolation");
+    await expect(page.locator(".dw-page-title")).toHaveText("Speech model & voice isolation");
   });
 
   test("the Accessibility fix opens System Settings", async ({ page, consoleErrors: _ }) => {
@@ -162,7 +182,8 @@ test.describe("settings", () => {
 
   test("insights show the typical time to paste @csp", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings");
-    await page.locator(".dw-sidebar").getByRole("button", { name: "Insights", exact: true }).click();
+    await page.locator(".dw-sidebar").getByRole("button", { name: "History", exact: true }).click();
+    await page.getByRole("tab", { name: "Insights", exact: true }).click();
     await expect(page.getByText("Time to paste")).toBeVisible();
     await expect(page.getByText("640ms")).toBeVisible();
     await expect(page.getByText(/Slowest 1 in 10: 1\.9s/)).toBeVisible();
@@ -182,7 +203,7 @@ test.describe("settings", () => {
 
   // Regression: "Choose microphone" only switched to the Dictation page,
   // which is usually the one already showing, so clicking it did nothing.
-  for (const from of ["Dictation", "Voice"] as const) {
+  for (const from of ["Dictation", "Speech model"] as const) {
     test(`Choose microphone in the setup checklist opens the mic list (from ${from})`, async ({
       page,
       consoleErrors: _,
@@ -252,7 +273,7 @@ test.describe("settings", () => {
     test(`cards follow the app theme with the OS in ${scheme} mode @csp`, async ({ browser }) => {
       const page = await browser.newPage({ colorScheme: scheme, viewport: { width: 880, height: 720 } });
       await open(page, "settings");
-      await page.locator(".dw-sidebar").getByRole("button", { name: "Voice", exact: true }).click();
+      await page.locator(".dw-sidebar").getByRole("button", { name: "Speech model", exact: true }).click();
       const card = page.locator(".bg-base-100").first();
       await expect(card).toBeVisible();
       // Terminal's card color, #1c1f23.
@@ -263,7 +284,8 @@ test.describe("settings", () => {
 
   test("refine-only-when-needed is on by default and can be turned off", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings");
-    await page.locator(".dw-sidebar").getByRole("button", { name: "LLM", exact: true }).click();
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Modes & LLM", exact: true }).click();
+    await page.getByRole("tab", { name: "LLM", exact: true }).click();
     const toggle = page.getByRole("checkbox", { name: "Only refine when it's needed (faster)" });
     await expect(toggle).toBeChecked();
     await toggle.uncheck();
@@ -272,7 +294,8 @@ test.describe("settings", () => {
 
   test("models from a local server are listed and a model file can be added to Ollama", async ({ page, consoleErrors: _ }) => {
     await open(page, "settings");
-    await page.locator(".dw-sidebar").getByRole("button", { name: "LLM", exact: true }).click();
+    await page.locator(".dw-sidebar").getByRole("button", { name: "Modes & LLM", exact: true }).click();
+    await page.getByRole("tab", { name: "LLM", exact: true }).click();
     // An LM Studio model sits in the list next to Ollama's, tagged with its source.
     const lmStudio = page.locator("li", { hasText: "google/gemma-3-4b" });
     await expect(lmStudio.getByTestId("llm-source")).toHaveText("LM Studio");
@@ -324,7 +347,7 @@ test.describe("settings", () => {
 
 test("a mode can structure long prompts", async ({ page, consoleErrors: _ }) => {
   await open(page, "settings");
-  await page.locator(".dw-sidebar").getByRole("button", { name: "Modes", exact: true }).click();
+  await page.locator(".dw-sidebar").getByRole("button", { name: "Modes & LLM", exact: true }).click();
   const toggle = page.getByLabel("Structure long prompts in Terminal");
   await expect(toggle).not.toBeChecked();
   await toggle.check();

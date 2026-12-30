@@ -23,7 +23,7 @@ built yet.
   Settings, with per-model download progress.
 - **Apple Speech** (2026-12-09): on macOS 26 and later, macOS's own
   on-device recognizer (SpeechAnalyzer with SpeechTranscriber) is listed
-  with the Whisper models in Settings → Voice and in each mode's model
+  with the Whisper models in Settings → Speech model and in each mode's model
   picker. macOS downloads and manages the model ("Download" asks it to);
   audio stays on the Mac. About a quarter faster than Base on short
   dictations and better on one-word replies, but it ignores the vocabulary
@@ -32,7 +32,7 @@ built yet.
   (`src-tauri/swift/AppleSpeech.swift`, compiled by build.rs) wraps the
   Swift-only API; on older macOS the option isn't shown.
 - **Cohere Nano** (2026-12-10): Cohere Transcribe 2 Nano (Apache 2.0,
-  456M parameters) as a downloadable model in Settings → Voice and each
+  456M parameters) as a downloadable model in Settings → Speech model and each
   mode's picker, run locally through transcribe.cpp with Metal
   (`src-tauri/src/cohere.rs`; the 528 MB 8-bit GGUF, pinned and
   checksummed). On the real-speech suite it makes about half Whisper
@@ -58,7 +58,7 @@ built yet.
   transcribed. Isolated Voice is applied per chunk. Recordings under 3 s,
   a missing VAD model, a failed chunk or no detected speech fall back to
   whole-recording transcription. The running text is sent as
-  `live-transcript` and shown in the detailed widget; Settings > Voice has
+  `live-transcript` and shown in the detailed widget; Settings > Speech model has
   a "Transcribe while you talk" toggle (on by default). `app.log` gets a
   `live:` line per dictation (chunks, silence skipped, drain/tail ms,
   stop-to-text ms).
@@ -92,8 +92,12 @@ built yet.
   by default. Each dictation also starts and stops the other two (Flow
   through its `wispr-flow://start-hands-free` / `stop-hands-free` links,
   Superwhisper through `superwhisper://record/start` and `record/stop`, or its own shortcut, read
-  from its preferences), so all three hear the same speech. Mouthpiece
-  doesn't paste; once all three finish, it saves one JSON line per run to
+  from its preferences), so all three hear the same speech. Only
+  Mouthpiece pastes: while a run is active, key presses sent by the other
+  two apps (paste, typed text, auto-Return) are dropped by an event tap
+  (`compare_block.rs`), and if one of them leaves its text on the
+  clipboard, Mouthpiece's is put back. Clipboard history pauses during a
+  run. Once all three finish, it saves one JSON line per run to
   `comparisons/runs.jsonl` in its data folder: its own text, Whisper's raw
   text, mode and latency; Superwhisper's result, raw result, model and
   processing time (from `~/Documents/superwhisper/recordings`); Flow's
@@ -555,7 +559,7 @@ built yet.
   cancels it. The installed hook script carries a random per-install
   token (readable only by you) and links without it are ignored, so a web
   page can't pose as a waiting agent. Timings are logged to `app.log`.
-  Settings > Coding agents has the hook snippet with a copy button, the
+  Settings > Integrations > Coding agents has the hook snippet with a copy button, the
   shortcut, the sound toggle and the waiting list.
   Limits: the window is identified only by title (folder name or tty), so
   Terminal, VS Code and Cursor usually work, while iTerm, Orca and Warp
@@ -574,7 +578,7 @@ built yet.
   cursor. The end of the folder name is enough when it's unique; "to" and
   "hey" need a comma or colon after the name, so prose stays prose.
   Agents stay addressable for 6 hours after their hook last fired,
-  waiting or not (`agents/address.rs`). Settings > Coding agents has the
+  waiting or not (`agents/address.rs`). Settings > Integrations > Coding agents has the
   toggle and the names you can say.
 - **Several agents waiting** — the pill names the agent ("Codex is
   waiting · api +2"); with more than one, clicking it opens a menu of
@@ -683,7 +687,7 @@ built yet.
 - **Verified model downloads** — pinned to a fixed whisper.cpp revision,
   checked against SHA-256, with stall timeouts and no leftover partial
   files.
-- **Refine only when it's needed** (on by default, Settings → LLM) —
+- **Refine only when it's needed** (on by default, Settings → Modes & LLM) —
   a clean transcript skips the LLM and pastes right away; filler words, a
   stutter or an unpunctuated run-on still go through it. Casual mode and
   modes with custom instructions always refine. Refinement used to add

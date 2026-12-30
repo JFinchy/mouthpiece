@@ -15,3 +15,19 @@
 | 2026-12-28 | The script is never put in Whisper's prompt | The recognizer would "hear" lines not yet said | Prompting with upcoming words |
 | 2026-12-28 | Scripts from the CLI or MCP load paused and never replace one being read | Nothing outside the app may start the mic | A `mouthpiece://` link that starts reading |
 | 2026-12-28 | No "hidden from screen share" option | macOS 15+ ignores window content protection for ScreenCaptureKit | A toggle that would not work |
+
+## Compare mode: block the other apps' keys rather than hold back ours (2026-12-28)
+
+With Compare on, Superwhisper and Wispr Flow each pasted their own result.
+While a run is active an event tap now drops key presses whose sending
+process lives in either app's bundle, and Mouthpiece pastes as usual. Real
+key presses have no sending process and pass through. Rejected: asking the
+user to turn off auto-paste in both apps (Flow is used for real dictation
+too); pasting only after they finish (adds seconds). If the tap can't be
+created, the old behaviour stays (ours is held back).
+
+## Settings sidebar: three groups, three tabbed pages (2026-12-28)
+
+Dictate / Tools / App. Modes+LLM, History+Insights and Integrations+Coding
+agents share a page with tabs; "Voice" is now "Speech model". The
+signal-chain layout is unchanged.
