@@ -218,13 +218,26 @@ fn literal(value: &str) -> bool {
 
 /// `name = value`, `name: value`, `"name": "value"`, `define('name', 'value')`.
 /// Every part has a length limit and nothing captures the rest of a line, so
-/// the work stays proportional to the text.
+/// the work stays proportional to the text. A value is only captured once its
+/// name turns out to be a secret's: most aren't, and capturing up to 256
+/// characters after every one of them made a long line slow.
 fn assigned(text: &str) -> bool {
+    macro_rules! name_and_separator {
+        () => {
+            concat!(
+                r#"(?P<name>[A-Za-z_][A-Za-z0-9_.-]{0,127})(?P<quote>["']?)[ \t]{0,16}"#,
+                r#"(?P<sep>=>|:=|=|:|,)[ \t]{0,16}"#,
+            )
+        };
+    }
+    // `START` asks only for a value's first character, so `RULE` matches
+    // wherever it does.
+    static START: OnceLock<Regex> = OnceLock::new();
+    let start = START.get_or_init(|| Regex::new(concat!(name_and_separator!(), r"[^\s]")).unwrap());
     static RULE: OnceLock<Regex> = OnceLock::new();
     let rule = RULE.get_or_init(|| {
         Regex::new(concat!(
-            r#"(?P<name>[A-Za-z_][A-Za-z0-9_.-]{0,127})(?P<quote>["']?)[ \t]{0,16}"#,
-            r#"(?P<sep>=>|:=|=|:|,)[ \t]{0,16}"#,
+            name_and_separator!(),
             r#"(?P<value>"[^"\n]{0,256}"|'[^'\n]{0,256}'|[^\s]{1,256})"#,
         ))
         .unwrap()
@@ -232,21 +245,30 @@ fn assigned(text: &str) -> bool {
     // Every name is a candidate, including one inside an earlier match
     // (`Uid=sa;Pwd=…`), so search again from just after each name.
     let mut from = 0;
-    while let Some(found) = rule.captures_at(text, from) {
-        if assignment_is_secret(text, &found) {
+    while let Some(found) = start.find_at(text, from) {
+        let rest = found.as_str();
+        let length = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "_.-".contains(c)))
+            .unwrap_or(rest.len());
+        if names_a_secret(&rest[..length])
+            && rule
+                .captures_at(text, found.start())
+                .is_some_and(|found| assignment_is_secret(text, &found))
+        {
             return true;
         }
-        from = found.name("name").map_or(text.len(), |m| m.end());
+        from = found.start() + length;
     }
     false
 }
 
+/// For a match whose name is a secret's.
 fn assignment_is_secret(text: &str, found: &Captures) -> bool {
     let name = &found["name"];
     let value = &found["value"];
     // `Token::new` is a path, not a name and a value.
     let path = &found["sep"] == ":" && value.starts_with(':');
-    if path || !names_a_secret(name) || !literal(value) {
+    if path || !literal(value) {
         return false;
     }
     let quoted = value.starts_with(['"', '\'']);
